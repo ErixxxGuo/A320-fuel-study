@@ -1,0 +1,388 @@
+:root {
+  color-scheme: dark;
+  --bg: #0c1520;
+  --panel: #142131;
+  --line: #2a3c50;
+  --ink: #edf4f9;
+  --muted: #a3b6c9;
+  --blue: #80d2ff;
+  --green: #7ce6c3;
+  --amber: #ffd484;
+  font-family: Inter,'Segoe UI','Microsoft YaHei',sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+p,h1,h2,dl,dd,figure {
+  margin: 0;
+}
+
+[hidden] {
+  display: none!important;
+}
+
+.topbar {
+  background: #101b29;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.3rem max(1.25rem,calc((100% - 1280px)/2));
+}
+
+.topbar h1 {
+  font-size: 1.7rem;
+  letter-spacing: -.035em;
+}
+
+.topbar p {
+  color: var(--muted);
+  font-size: .88rem;
+  margin-top: .2rem;
+}
+
+.top-controls,.actions,.downloads {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+
+.status {
+  display: inline-flex;
+  gap: .55rem;
+  align-items: center;
+  font-size: .88rem;
+  padding: .4rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.status::before {
+  content: '';
+  width: .5rem;
+  height: .5rem;
+  border-radius: 100%;
+  background: currentColor;
+}
+
+.status[data-tone="idle"] {
+  color: var(--muted);
+}
+
+.status[data-tone="live"] {
+  color: var(--green);
+}
+
+.status[data-tone="demo"] {
+  color: var(--amber);
+}
+
+main {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 1.65rem 1.25rem 2.5rem;
+}
+
+.section {
+  margin-top: 1.55rem;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  margin-bottom: .62rem;
+}
+
+h2,summary {
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+
+.source {
+  color: var(--muted);
+  font-size: .81rem;
+  overflow-wrap: anywhere;
+}
+
+#run-status[data-recording="true"], .efficiency dd {
+  color: var(--green);
+}
+
+.telemetry,.totals {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: .6rem;
+}
+
+.telemetry>div,.recorder,figure,.diagnostics {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: .6rem;
+}
+
+.telemetry>div {
+  padding: .78rem .8rem;
+}
+
+.telemetry dt,.details dt,.totals dt {
+  font-size: .81rem;
+  color: var(--muted);
+}
+
+.telemetry dd {
+  margin-top: .5rem;
+  line-height: 1.25;
+}
+
+.telemetry output {
+  font: 600 clamp(1.25rem,2.4vw,1.85rem)/1.1 'Cascadia Mono',Consolas,monospace;
+  letter-spacing: -.07em;
+}
+
+.telemetry span,figcaption span {
+  font-size: .75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.telemetry dd > span {
+  margin-left: .22rem;
+}
+
+.fuel output {
+  color: var(--green);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: .7rem;
+  padding: .65rem .1rem 0;
+}
+
+.details dd,.totals dd {
+  font-variant-numeric: tabular-nums;
+  margin-top: .2rem;
+  overflow-wrap: anywhere;
+}
+
+.details dd {
+  font-size: .82rem;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .7rem;
+}
+
+figure {
+  padding: .85rem .9rem .45rem;
+  min-width: 0;
+}
+
+figcaption {
+  font-size: .84rem;
+  display: flex;
+  justify-content: space-between;
+  gap: .4rem;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 172px;
+  margin-top: .25rem;
+}
+
+.recorder {
+  padding: .9rem;
+}
+
+form {
+  display: flex;
+  gap: .65rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.field {
+  display: grid;
+  gap: .32rem;
+  min-width: min(260px,100%);
+  font-size: .81rem;
+  color: var(--muted);
+}
+
+input,button,.button {
+  font: inherit;
+  font-size: .84rem;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  min-height: 2.3rem;
+}
+
+input {
+  width: 100%;
+  padding: .45rem .65rem;
+  background: #0d1825;
+  color: var(--ink);
+}
+
+button,.button {
+  padding: .48rem .8rem;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+button {
+  background: var(--blue);
+  color: #0a1a26;
+  border-color: transparent;
+}
+
+.secondary {
+  color: var(--ink);
+  background: #203145;
+  border-color: #405770;
+}
+
+button:hover:not(:disabled),.button:hover {
+  filter: brightness(1.2);
+}
+
+:is(button,input,a,summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+button:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.totals {
+  margin-top: .9rem;
+  padding: .75rem 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.totals dd {
+  font-size: .95rem;
+  font-weight: 600;
+}
+
+.recorder .source,.recorder .notice,.downloads {
+  margin-top: .7rem;
+}
+
+.notice {
+  background: #312718;
+  border: 1px solid #655031;
+  color: var(--amber);
+  border-radius: .5rem;
+  padding: .6rem .8rem;
+  font-size: .83rem;
+  line-height: 1.5;
+}
+
+main>.notice {
+  margin-bottom: 1rem;
+}
+
+.diagnostics {
+  padding: .8rem .9rem;
+}
+
+.diagnostics summary {
+  cursor: pointer;
+}
+
+.diagnostics p {
+  margin: .6rem 0;
+}
+
+.table-wrap {
+  overflow: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .77rem;
+  text-align: left;
+}
+
+th,td {
+  border-bottom: 1px solid var(--line);
+  padding: .42rem .5rem;
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+td:nth-child(2),td:nth-child(5) {
+  font-family: Consolas,monospace;
+  overflow-wrap: anywhere;
+}
+
+td:last-child {
+  white-space: nowrap;
+}
+
+@media (max-width:970px) {
+  .telemetry,.totals {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+}
+
+@media (max-width:650px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+  .details {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .top-controls {
+    justify-content: space-between;
+    width: 100%;
+  }
+  main {
+    padding-top: 1.15rem;
+  }
+}
+
+@media (max-width:480px) {
+  .telemetry,.totals {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+}
+
+.totals .efficiency dd {
+  font-size: 1.05rem;
+}
