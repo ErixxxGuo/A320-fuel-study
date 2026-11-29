@@ -1,3 +1,4 @@
+// Read-only X-Plane 12 Local Web API client.
 import { performance } from 'node:perf_hooks';
 
 // Types and native units come from the installed X-Plane 12 DataRefs.txt.
@@ -8,6 +9,9 @@ export const refs = {
   altitude_m: ['sim/flightmodel/position/elevation', 'double', 'm MSL', '海拔高度'],
   ias_kt: ['sim/flightmodel/position/indicated_airspeed', 'float', 'kt', '指示空速'],
   groundspeed_m_s: ['sim/flightmodel/position/groundspeed', 'float', 'm/s', '地速'],
+  true_airspeed_m_s: ['sim/flightmodel/position/true_airspeed', 'float', 'm/s', '真空速'],
+  mach: ['sim/flightmodel/misc/machno', 'float', 'Mach', '马赫数'],
+  heading_true_deg: ['sim/flightmodel/position/true_psi', 'float', '°', '真航向'],
   vertical_speed_fpm: ['sim/flightmodel/position/vh_ind_fpm', 'float', 'ft/min', '指示垂直速度'],
   fuel_remaining_kg: ['sim/flightmodel/weight/m_fuel_total', 'float', 'kg', '剩余燃油'],
   engine_fuel_flow_kg_s: ['sim/flightmodel/engine/ENGN_FF_', 'float_array', 'kg/s 每台', '发动机流量数组'],
@@ -18,6 +22,9 @@ export const refs = {
   sim_speed_actual: ['sim/time/sim_speed_actual', 'float', '×', '实际模拟倍率'],
   ground_speed_multiplier: ['sim/time/ground_speed_flt', 'float', '×', '地面倍率'],
   replay: ['sim/time/is_in_replay', 'int', '0 / 1', '回放'],
+  outside_air_temp_c: ['sim/cockpit2/temperature/outside_air_temp_degc', 'float', '°C', '外界温度'],
+  wind_speed_kt: ['sim/cockpit2/gauges/indicators/wind_speed_kts', 'float', 'kt', '风速'],
+  wind_direction_deg: ['sim/cockpit2/gauges/indicators/wind_direction_degt', 'float', '°', '风向'],
   aircraft_path_base64: ['sim/aircraft/view/acf_relative_path', 'data', 'Base64', '机型路径'],
 };
 
@@ -26,14 +33,16 @@ function valid(key, value) {
     return Array.isArray(value) && value.length > 0 && value.every(item => item === null || Number.isFinite(item));
   }
   if (key === 'aircraft_path_base64') {
-    return typeof value === 'string' && value.length > 0 && /^[a-z0-9+/]+={0,2}$/i.test(value);
+    return typeof value === 'string' && value.length > 0;
   }
   if (!Number.isFinite(value)) return false;
   if (['paused', 'replay'].includes(key)) return value === 0 || value === 1;
   if (key === 'engine_count') return Number.isInteger(value) && value >= 1 && value <= 16;
   if (key === 'latitude') return Math.abs(value) <= 90;
   if (key === 'longitude') return Math.abs(value) <= 180;
-  if (['altitude_m', 'ias_kt', 'vertical_speed_fpm'].includes(key)) return true;
+  if (key === 'heading_true_deg' || key === 'wind_direction_deg') return value >= 0 && value <= 360;
+  if (key === 'mach') return value >= 0 && value <= 3;
+  if (['altitude_m', 'ias_kt', 'outside_air_temp_c', 'vertical_speed_fpm'].includes(key)) return true;
   return value >= 0;
 }
 
@@ -50,12 +59,17 @@ function snapshot(values, meta) {
   const engineValues = raw.engine_fuel_flow_kg_s?.slice(0, raw.engine_count ?? 0);
   const flow = raw.engine_count && engineValues?.length === raw.engine_count && engineValues.every(value => Number.isFinite(value) && value >= 0)
     ? engineValues.reduce((sum, value) => sum + value, 0) : null;
-  const aircraft = raw.aircraft_path_base64
-    ? Buffer.from(raw.aircraft_path_base64, 'base64').toString('utf8').split('\0')[0] || null : null;
+  let aircraft = null;
+  if (raw.aircraft_path_base64) {
+    const direct = raw.aircraft_path_base64.split('\0')[0];
+    const decoded = Buffer.from(raw.aircraft_path_base64, 'base64').toString('utf8').split('\0')[0];
+    aircraft = decoded.includes('.acf') ? decoded : direct.includes('.acf') ? direct : null;
+  }
   return {
     raw, diagnostics, ...meta, aircraft, flow,
     altitude_ft: raw.altitude_m === null ? null : raw.altitude_m / 0.3048,
     groundspeed_kt: raw.groundspeed_m_s === null ? null : raw.groundspeed_m_s * 3600 / 1852,
+    trueAirspeedKt: raw.true_airspeed_m_s === null ? null : raw.true_airspeed_m_s * 3600 / 1852,
     total_fuel_flow_kg_h: flow === null ? null : flow * 3600,
     timestamp: new Date().toISOString(), monotonic: performance.now(),
   };
@@ -71,6 +85,7 @@ export class XPlane {
   wsReady = false;
   requestId = 0;
   wsRetry = 0;
+  wsFailures = 0;
   values = {};
   lastMessage = 0;
   rediscoverAt = 0;
@@ -150,13 +165,17 @@ export class XPlane {
     const disconnect = () => {
       clearTimeout(timer);
       if (this.ws === socket) {
-        if (this.wsReady) this.rediscoverAt = 0;
+        const ready = this.wsReady;
+        if (!ready) this.wsFailures = Math.min(this.wsFailures + 1, 5);
+        if (ready) this.rediscoverAt = 0;
         this.closeSocket();
+        this.wsRetry = performance.now() + Math.min(60000, 8000 * 2 ** Math.min(this.wsFailures, 3));
       }
     };
     const confirmReady = () => {
       if (!this.wsReady && acknowledged && entries.every(([key]) => Object.hasOwn(this.values, key))) {
         this.wsReady = true;
+        this.wsFailures = 0;
         clearTimeout(timer);
       }
     };
@@ -202,7 +221,8 @@ export class XPlane {
       if (!this.ws && performance.now() >= this.wsRetry) this.connectSocket(entries);
       if (this.wsReady && performance.now() - this.lastMessage > 2500) {
         this.closeSocket();
-        this.wsRetry = performance.now() + 12000;
+        this.wsFailures = Math.min(this.wsFailures + 1, 5);
+        this.wsRetry = performance.now() + Math.min(60000, 8000 * 2 ** Math.min(this.wsFailures, 3));
       }
       if (this.wsReady) return this.sample(this.values, 'WebSocket');
       const results = await Promise.allSettled(entries.map(([, { id }]) => this.get(`/api/${this.version}/datarefs/${id}/value`)));

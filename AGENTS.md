@@ -1,8 +1,8 @@
 # 工作区约定
 
-- 工作开始时读取 `ai_memory/基础信息.md`、`ai_memory/项目目标.md`、`ai_memory/项目进展.md`。
+- 工作开始时读取 `ai_memory/项目记忆.md`。
 - `software/`：项目代码、网页、测试及 `recordings/` 原始采样数据。运行和测试命令在此目录执行。
-- `logs/`：EPQ Excel 过程日志、Prompt 存档及需求附件。
+- `logs/`：EPQ 过程日志及必要的早期需求、Prompt 记录。
 - `ai_memory/`：持久记忆；项目发生实质变化后简短更新进展。
 - `ai_temp/`：AI 临时脚本、工具依赖与试验产物；不要把正式记录写入这里。
 - `E:\X-Plane 12` 只允许读取。默认只修改 `D:\EPQ` 内的文件。

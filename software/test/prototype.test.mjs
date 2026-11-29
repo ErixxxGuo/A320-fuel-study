@@ -1,21 +1,29 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { metrics, rawRow } from '../experiment.mjs';
+import { experimentColumns, metricColumns, metrics, normalizeExperiment, rawColumns, rawRow, recordingReadiness } from '../experiment.mjs';
+import { buildSeries, chartTimeWindow, niceScale, seriesSegments, timeTicks } from '../web/charts.js';
 import { refs, XPlane } from '../xplane.mjs';
 
 const values = {
   sim_time: 40, altitude_m: 9144, groundspeed_m_s: 185.2, ias_kt: 265, vertical_speed_fpm: 0,
+  true_airspeed_m_s: 149.3, mach: 0.72, heading_true_deg: 95, outside_air_temp_c: 12, wind_speed_kt: 0,
+  wind_direction_deg: 0,
   latitude: 32, longitude: 115, fuel_remaining_kg: 7000, engine_count: 2, total_weight_kg: 65000,
   engine_fuel_flow_kg_s: [0.4, 0.6, 99], paused: 0, replay: 0, sim_speed: 1, sim_speed_actual: 1,
   ground_speed_multiplier: 1, aircraft_path_base64: Buffer.from('Aircraft/ToLiss/a320.acf\0').toString('base64'),
+};
+const experiment = {
+  target_ias_kt: 300, target_mach: 0.78, target_altitude_ft: 30000, engine_model: 'LEAP-1A26',
+  route: 'EGLL-LFMN', cost_index: 0, run_number: 1, start_reference: 'SPEED', end_reference: 'TOC+10',
 };
 const bindings = Object.entries(refs).map(([key, [name, value_type]], index) => ({ key, id: 100 + index, name, value_type }));
 const sendJson = (res, code, body) => {
@@ -115,6 +123,7 @@ test('WebSocket finds IDs, merges incremental updates and falls back to REST aft
   assert.equal(first.version, 'v3');
   assert.equal(first.altitude_ft, 30000);
   assert.equal(first.groundspeed_kt, 360);
+  assert.ok(Math.abs(first.trueAirspeedKt - 290.216) < 0.01);
   assert.equal(first.total_fuel_flow_kg_h, 3600);
   assert.equal(first.aircraft, 'Aircraft/ToLiss/a320.acf');
   const initialReads = fixture.stats.reads;
@@ -134,12 +143,14 @@ test('missing capability and optional DataRef use v1 REST and keep missing readi
   t.after(fixture.close);
   fixture.stats.omit.push('latitude');
   fixture.mutable.engine_fuel_flow_kg_s = [0.4];
+  fixture.mutable.aircraft_path_base64 = 'Aircraft/ToLiss/a320.acf';
   const sample = await new XPlane(fixture.port).capture();
   assert.equal(sample.version, 'v1');
   assert.equal(sample.transport, 'REST');
   assert.equal(sample.raw.latitude, null);
   assert.equal(sample.raw.ias_kt, 265);
   assert.equal(sample.flow, null);
+  assert.equal(sample.aircraft, 'Aircraft/ToLiss/a320.acf');
 });
 
 test('REST discards expired bindings and engine totals use only valid active slots', async t => {
@@ -172,7 +183,12 @@ test('interval totals are reproducible and exclude gaps, pauses, accelerated tim
   assert.equal(total.flow, 1);
   assert.equal(total.distance, 0.1);
   assert.equal(total.kg_nm, 10);
+  assert.equal(total.geo_distance, 0);
   assert.equal(total.interval_wall_seconds, 1);
+  const moved = metrics(first, make(41, 6999, { latitude: 32.001 }), metrics(null, first, null));
+  assert.ok(moved.geo_distance > 0);
+  assert.ok(moved.kg_nm_geo > 0);
+  assert.ok(moved.ground_track_deg >= 0 && moved.ground_track_deg <= 360);
   for (const [input, flag] of [
     [make(42, 6998, { paused: 1 }), 'paused'], [make(42, 6998, { sim_speed: 2 }), 'time_rate'],
     [make(42, 6998, { replay: 1 }), 'replay'], [make(42, 6998, { ground_speed_multiplier: 2 }), 'time_rate'],
@@ -191,11 +207,84 @@ test('interval totals are reproducible and exclude gaps, pauses, accelerated tim
   assert.equal(reset.kg_nm, null);
 });
 
+test('recording readiness blocks paused, accelerated and incomplete telemetry', () => {
+  const sample = {
+    raw: { ...values }, transport: 'REST', groundspeed_kt: 360, flow: 1,
+  };
+  assert.deepEqual(recordingReadiness(sample), { ready: true, blockers: [] });
+  assert.equal(recordingReadiness({ ...sample, raw: { ...values, paused: 1 } }).ready, false);
+  assert.ok(recordingReadiness({ ...sample, raw: { ...values, sim_speed: 2 } }).blockers.includes('time_rate'));
+  assert.ok(recordingReadiness({ ...sample, raw: { ...values, fuel_remaining_kg: null } }).blockers.includes('missing_data'));
+  assert.ok(recordingReadiness({ ...sample, raw: { ...values, mach: null } }).blockers.includes('missing_data'));
+  assert.ok(recordingReadiness({ ...sample, flow: null }).blockers.includes('missing_data'));
+  assert.deepEqual(recordingReadiness(null), { ready: false, blockers: ['disconnected'] });
+});
+
+test('experiment metadata is normalized and validated', () => {
+  assert.deepEqual(normalizeExperiment(experiment), experiment);
+  assert.throws(() => normalizeExperiment({ ...experiment, target_ias_kt: 50 }), /target_ias_kt/);
+  assert.throws(() => normalizeExperiment({ ...experiment, engine_model: '' }), /engine_model/);
+});
+
+test('chart helpers ignore missing values, preserve gaps and produce usable scales', () => {
+  const rows = [
+    { timestamp: '2026-11-29T00:00:00.000Z', value: 10 },
+    { timestamp: '2026-11-29T00:00:01.000Z', value: 12 },
+    { timestamp: '2026-11-29T00:00:02.000Z', value: null },
+    { timestamp: '2026-11-29T00:00:03.000Z', value: 14 },
+    { timestamp: '2026-11-29T00:00:09.000Z', value: 16 },
+  ];
+  const points = buildSeries(rows, 'value');
+  assert.deepEqual(points.map(point => point.value), [10, 12, 14, 16]);
+  const segments = seriesSegments(points, 3000);
+  assert.deepEqual(segments.map(segment => segment.map(point => point.value)), [[10, 12, 14], [16]]);
+
+  const window = chartTimeWindow(rows);
+  assert.equal(window.last - window.first, 15000);
+  assert.equal(timeTicks(window.first, window.last, 3).length, 3);
+
+  const scale = niceScale([30000, 30004, 30002]);
+  assert.ok(scale.min < 30000 && scale.max > 30004);
+  assert.ok(scale.ticks.length >= 3 && scale.ticks.length <= 10);
+  const constant = niceScale([2300, 2300, 2300]);
+  assert.ok(constant.min < 2300 && constant.max > 2300);
+  assert.ok(constant.step > 0);
+  assert.equal(niceScale([]), null);
+});
+
+test('raw export keeps selected fields and experiment metadata', () => {
+  const sample = {
+    raw: { ...values, altitude_m: 9144 }, altitude_ft: 30000, groundspeed_kt: 360,
+    trueAirspeedKt: 290.3,
+    total_fuel_flow_kg_h: 3600, aircraft: 'Aircraft/ToLiss/a320.acf', version: 'v3',
+    xplaneVersion: 'mock', transport: 'REST', bindings: {}, timestamp: '2026-11-28T00:00:00.000Z',
+  };
+  const row = rawRow(
+    sample,
+    'Speed 300',
+    ['first_sample'],
+    ['ias_kt', 'true_airspeed_kt', 'mach', 'altitude_ft', 'fuel_remaining_kg'],
+    experiment,
+  );
+  assert.equal(row.ias_kt, 265);
+  assert.equal(row.true_airspeed_kt, 290.3);
+  assert.equal(row.mach, 0.72);
+  assert.equal(row.altitude_ft, 30000);
+  assert.equal(row.fuel_remaining_kg, 7000);
+  assert.equal(row.target_ias_kt, 300);
+  assert.equal(row.engine_model, 'LEAP-1A26');
+  assert.equal(Object.hasOwn(row, 'cumulative_fuel_used_kg'), false);
+  assert.equal(Object.hasOwn(row, 'ground_track_deg'), false);
+  for (const column of experimentColumns) {
+    assert.ok(rawColumns.includes(column));
+    assert.ok(metricColumns.includes(column));
+  }
+});
+
 test('server records on the backend, exports both CSVs across reconnect, and recovers latest on restart', { timeout: 22000 }, async t => {
   const fixture = await mock();
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const work = mkdtempSync(join(root, 'test', 'session-'));
-  for (const name of ['server.mjs', 'experiment.mjs', 'xplane.mjs']) copyFileSync(join(root, name), join(work, name));
+  const work = mkdtempSync(join(tmpdir(), 'epq-test-'));
   const scratch = createServer();
   scratch.listen(0, '127.0.0.1');
   await once(scratch, 'listening');
@@ -206,8 +295,15 @@ test('server records on the backend, exports both CSVs across reconnect, and rec
   const post = (route, body) => fetch(base + '/api/' + route, {
     method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  const launch = () => spawn(process.execPath, [join(work, 'server.mjs')], {
-    windowsHide: true, env: { ...process.env, EPQ_PORT: String(panelPort), XPLANE_PORT: String(fixture.port) }, stdio: 'ignore',
+  const launch = () => spawn(process.execPath, [join(root, 'server.mjs')], {
+    windowsHide: true,
+    env: {
+      ...process.env,
+      EPQ_PORT: String(panelPort),
+      XPLANE_PORT: String(fixture.port),
+      EPQ_RECORDINGS_DIR: join(work, 'recordings'),
+    },
+    stdio: 'ignore',
   });
   let child = launch();
   async function stopProcess() {
@@ -222,11 +318,20 @@ test('server records on the backend, exports both CSVs across reconnect, and rec
     const recordings = join(work, 'recordings');
     for (const file of readdirSync(recordings)) unlinkSync(join(recordings, file));
     rmdirSync(recordings);
-    for (const file of ['server.mjs', 'experiment.mjs', 'xplane.mjs']) unlinkSync(join(work, file));
     rmdirSync(work);
   });
   await until(async () => (await read()).latest?.transport === 'REST');
-  const start = await post('start', { label: '=阶段, "Step Climb"' });
+  fixture.mutable.paused = 1;
+  await until(async () => (await read()).latest?.flags.includes('paused'));
+  const blocked = await post('start', { label: 'Paused', experiment });
+  assert.equal(blocked.status, 409);
+  assert.match((await blocked.json()).error, /记录条件未就绪/);
+  fixture.mutable.paused = 0;
+  await until(async () => (await read()).latest?.recording?.ready);
+  const missingMetadata = await post('start', { label: 'No experiment' });
+  assert.equal(missingMetadata.status, 400);
+  assert.match((await missingMetadata.json()).error, /缺少实验条件/);
+  const start = await post('start', { label: '=阶段, "300 KIAS run 01"', experiment });
   assert.equal(start.status, 200);
   assert.equal((await post('start', { label: 'duplicate' })).status, 409);
   await until(async () => (await read()).run?.rows === 1);
@@ -234,6 +339,7 @@ test('server records on the backend, exports both CSVs across reconnect, and rec
   fixture.mutable.fuel_remaining_kg--;
   const running = await until(async () => { const { run } = await read(); return run.rows >= 2 && run; });
   assert.equal(running.metrics.kg_nm, 10);
+  assert.deepEqual(running.experiment, experiment);
   fixture.stats.offline = true;
   await until(async () => (await read()).run.metrics.flags.includes('disconnected'));
   fixture.mutable.sim_time++;
@@ -253,9 +359,23 @@ test('server records on the backend, exports both CSVs across reconnect, and rec
   };
   const raw = await download('raw');
   const computed = await download('metrics');
-  assert.match(raw, /"'\=阶段, ""Step Climb"""/);
+  const rawHeader = raw.trimStart().split('\r\n')[0].split(',');
+  const metricHeader = computed.trimStart().split('\r\n')[0].split(',');
+  for (const column of experimentColumns) {
+    assert.ok(rawHeader.includes(column));
+    assert.ok(metricHeader.includes(column));
+  }
+  assert.ok(rawHeader.includes('true_airspeed_kt'));
+  assert.ok(rawHeader.includes('mach'));
+  assert.ok(rawHeader.includes('outside_air_temp_c'));
+  assert.ok(rawHeader.includes('wind_speed_kt'));
+  assert.ok(rawHeader.includes('wind_direction_deg'));
+  assert.ok(metricHeader.includes('distance_geo_nm'));
+  assert.match(raw, /"'\=阶段, ""300 KIAS run 01"""/);
+  assert.match(raw, /LEAP-1A26,EGLL-LFMN,0,1,SPEED,TOC\+10/);
   assert.match(raw, /disconnected/);
-  assert.match(computed, /,10\r\n/);
+  assert.match(computed, /LEAP-1A26,EGLL-LFMN,0,1,SPEED,TOC\+10/);
+  assert.match(computed, /,10,/);
   assert.deepEqual(raw.trimEnd().split('\r\n').slice(1).map(row => row.split(',')[0]),
     computed.trimEnd().split('\r\n').slice(1).map(row => row.split(',')[0]));
   await stopProcess();

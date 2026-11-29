@@ -1,1 +1,3 @@
-# Track every project file.
+# Track project files; exclude generated Python caches.
+__pycache__/
+*.py[cod]

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { XPlane } from './xplane.mjs';
-import { csv, metricColumns, metricRow, metrics, rawColumns, rawRow, sampleFlags } from './experiment.mjs';
+import { csv, defaultRecordingFields, metricColumns, metricRow, metrics, normalizeExperiment, rawColumns, rawRow, recordingFields, recordingReadiness, sampleFlags } from './experiment.mjs';
 
 function port(name, fallback) {
   const value = Number(process.env[name] ?? fallback);
@@ -15,9 +17,11 @@ const appPort = port('EPQ_PORT', 8787);
 const simPort = port('XPLANE_PORT', 8086);
 if (appPort === simPort) throw new Error('面板端口需与模拟器 API 端口不同');
 const sim = new XPlane(simPort);
-const journalDir = new URL('./recordings/', import.meta.url);
+const journalDir = process.env.EPQ_RECORDINGS_DIR
+  ? resolve(process.env.EPQ_RECORDINGS_DIR)
+  : fileURLToPath(new URL('./recordings/', import.meta.url));
 mkdirSync(journalDir, { recursive: true });
-const journal = id => new URL(`${id}.jsonl`, journalDir);
+const journal = id => join(journalDir, `${id}.jsonl`);
 const idPattern = /^(\d{8}T\d{9}Z-[a-f0-9-]{36})\.jsonl$/;
 let active = null;
 let lastRun = recoverLatest();
@@ -25,6 +29,16 @@ let latest = null;
 let latestAt = 0;
 const history = [];
 let recordingError = null;
+const recordingFieldKeys = new Set(recordingFields.map(field => field.key));
+
+function normalizeFields(value) {
+  if (value === undefined) return [...defaultRecordingFields];
+  if (!Array.isArray(value)) throw new Error('记录项格式无效');
+  const fields = [...new Set(value)];
+  if (!fields.length) throw new Error('至少勾选一项记录内容');
+  if (fields.some(field => typeof field !== 'string' || !recordingFieldKeys.has(field))) throw new Error('记录项包含未知字段');
+  return fields;
+}
 
 function readJournal(id) {
   const lines = readFileSync(journal(id), 'utf8').split('\n');
@@ -50,14 +64,14 @@ function recoverLatest() {
 
 function publicRun(run) {
   if (!run) return null;
-  const { id, label, phase, started, ended, rows, metrics } = run;
-  return { id, label, phase, started, ended, rows, metrics };
+  const { id, label, phase, started, ended, rows, metrics, selectedFields, experiment } = run;
+  return { id, label, phase, started, ended, rows, metrics, selectedFields, experiment };
 }
 
-function start(label) {
+function start(label, selectedFields, experiment) {
   const started = new Date().toISOString();
   const id = `${started.replace(/[-:.]/g, '')}-${randomUUID()}`;
-  const meta = { id, label, started };
+  const meta = { id, label, started, selectedFields, experiment };
   writeFileSync(journal(id), JSON.stringify(meta) + '\n', { flag: 'wx' });
   recordingError = null;
   active = { ...meta, phase: 'recording', startedAt: performance.now(), previous: null, lastObserved: null, rows: 0, metrics: null };
@@ -85,13 +99,21 @@ async function collect() {
   latest = {
     raw, diagnostics, version, xplaneVersion, aircraft, transport, error, timestamp,
     altitude_ft: sample.altitude_ft, groundspeed_kt: sample.groundspeed_kt, total_fuel_flow_kg_h: sample.total_fuel_flow_kg_h,
-    flags: sampleFlags(sample),
+    flags: sampleFlags(sample), recording: recordingReadiness(sample),
   };
-  history.push([timestamp, sample.altitude_ft, sample.total_fuel_flow_kg_h]);
+  history.push({ timestamp, altitude_ft: sample.altitude_ft, ias_kt: sample.raw.ias_kt,
+    true_airspeed_kt: sample.trueAirspeedKt, mach: sample.raw.mach,
+    groundspeed_kt: sample.groundspeed_kt, vertical_speed_fpm: sample.raw.vertical_speed_fpm,
+    fuel_remaining_kg: sample.raw.fuel_remaining_kg, total_fuel_flow_kg_h: sample.total_fuel_flow_kg_h,
+    outside_air_temp_c: sample.raw.outside_air_temp_c, wind_speed_kt: sample.raw.wind_speed_kt,
+    wind_direction_deg: sample.raw.wind_direction_deg });
   if (history.length > 120) history.shift();
   if (active && captureStarted >= active.startedAt) {
     const calculations = metrics(active.previous, sample, active.metrics, active.lastObserved);
-    const entry = { raw: rawRow(sample, active.label, calculations.flags), metrics: calculations };
+    const entry = {
+      raw: rawRow(sample, active.label, calculations.flags, active.selectedFields, active.experiment),
+      metrics: calculations,
+    };
     try {
       appendFileSync(journal(active.id), JSON.stringify(entry) + '\n');
       active.previous = sample;
@@ -108,6 +130,7 @@ async function collect() {
 
 const assets = {
   '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'],
+  '/charts.js': ['charts.js', 'text/javascript'],
 };
 function send(res, code, data, type = 'application/json', headers = {}) {
   res.writeHead(code, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers });
@@ -133,7 +156,7 @@ const server = createServer(async (req, res) => {
       const [, id, variant] = download;
       const entries = readJournal(id).filter(entry => entry.raw);
       const content = variant === 'raw' ? csv(rawColumns, entries.map(entry => entry.raw))
-        : csv(metricColumns, entries.map(entry => metricRow(entry.raw.timestamp, entry.metrics)));
+        : csv(metricColumns, entries.map(entry => metricRow(entry.raw.timestamp, entry.metrics, entry.raw)));
       return send(res, 200, content, 'text/csv', { 'Content-Disposition': `attachment; filename="EPQ-${id}-${variant}.csv"` });
     }
     if (req.method === 'POST' && ['/api/start', '/api/stop'].includes(url)) {
@@ -148,11 +171,21 @@ const server = createServer(async (req, res) => {
       }
       if (url === '/api/start') {
         let label;
-        try { label = JSON.parse(text)?.label; } catch { return send(res, 400, { error: '标签格式无效' }); }
+        let body;
+        try { body = JSON.parse(text); } catch { return send(res, 400, { error: '请求格式无效' }); }
+        label = body?.label;
         if (typeof label !== 'string' || !label.trim() || label.trim().length > 100) return send(res, 400, { error: '请输入 1–100 字的实验标签' });
+        let selectedFields;
+        try { selectedFields = normalizeFields(body?.fields); } catch (error) { return send(res, 400, { error: error.message }); }
         if (active) return send(res, 409, { error: '已有进行中的记录' });
         if (!latest?.transport || performance.now() - latestAt > 4000) return send(res, 409, { error: '先连接 X-Plane 并加载航班' });
-        start(label.trim());
+        if (!latest.recording?.ready) {
+          const reasons = latest.recording?.blockers ?? ['disconnected'];
+          return send(res, 409, { error: `记录条件未就绪：${reasons.join('、')}` });
+        }
+        let experiment;
+        try { experiment = normalizeExperiment(body?.experiment); } catch (error) { return send(res, 400, { error: error.message }); }
+        start(label.trim(), selectedFields, experiment);
       } else {
         end();
       }
@@ -167,7 +200,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(appPort, '127.0.0.1', () => {
-  console.log(`A320 Fuel Study: http://127.0.0.1:${appPort}`);
+  console.log(`A320 Climb Study: http://127.0.0.1:${appPort}`);
   console.log(`X-Plane Local Web API: 127.0.0.1:${simPort} (read-only)`);
   void collect();
 });
