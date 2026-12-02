@@ -7,16 +7,16 @@ const chartFont = '11px "Bahnschrift", "Cascadia Mono", Consolas, monospace';
 const chartTitleFont = '600 12px "Aptos", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif';
 const chartEmptyFont = '13px "Aptos", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif';
 const trendMeta = {
-  ias_kt: { label: '指示空速', unit: 'kt', color: '#b74724', digits: 1 },
+  ias_kt: { label: '指示空速', unit: 'kt', color: '#205843', digits: 1 },
   true_airspeed_kt: { label: '真空速', unit: 'kt', color: '#6a63a6', digits: 1 },
   mach: { label: '马赫数', unit: 'Mach', color: '#456a8e', digits: 3 },
-  altitude_ft: { label: '海拔高度', unit: 'ft', color: '#2d6f9f', digits: 0 },
-  total_fuel_flow_kg_h: { label: '瞬时耗油量', unit: 'kg/h', color: '#b44b3e', digits: 0 },
-  groundspeed_kt: { label: '地速', unit: 'kt', color: '#0f766e', digits: 1 },
+  altitude_ft: { label: '海拔高度', unit: 'ft', color: '#345d9b', digits: 0 },
+  total_fuel_flow_kg_h: { label: '瞬时耗油量', unit: 'kg/h', color: '#985323', digits: 0 },
+  groundspeed_kt: { label: '地速', unit: 'kt', color: '#366f8c', digits: 1 },
   vertical_speed_fpm: { label: '垂直速度', unit: 'ft/min', color: '#5574a5', digits: 0 },
   fuel_remaining_kg: { label: '剩余燃油', unit: 'kg', color: '#9b6b1e', digits: 0 },
 };
-const trendState = { selected: ['ias_kt', 'altitude_ft', 'total_fuel_flow_kg_h'], mode: 'split' };
+const trendState = { selected: ['ias_kt', 'altitude_ft', 'total_fuel_flow_kg_h'], mode: 'combined' };
 const selectedTrends = () => trendState.selected;
 const number = (value, digits = 0) => Number.isFinite(value)
   ? value.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—';
@@ -261,7 +261,7 @@ function drawEmptyChart(canvas, text) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpi, 0, 0, dpi, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#8a8f98';
+  ctx.fillStyle = '#54635a';
   ctx.font = chartEmptyFont;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -312,7 +312,7 @@ function drawChart(canvas, trendKeys) {
     if (!scale) continue;
 
     const y = value => bandBottom - (value - scale.min) / (scale.max - scale.min) * (bandBottom - plotTop);
-    ctx.strokeStyle = '#dfe4e7';
+    ctx.strokeStyle = '#dce1d7';
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 4]);
     for (const value of scale.ticks) {
@@ -321,7 +321,7 @@ function drawChart(canvas, trendKeys) {
       ctx.moveTo(left, yPosition);
       ctx.lineTo(right, yPosition);
       ctx.stroke();
-      ctx.fillStyle = '#5f6d77';
+      ctx.fillStyle = '#54635a';
       ctx.textAlign = 'right';
       ctx.fillText(axisNumber(value, scale.step), left - 9, yPosition);
     }
@@ -367,7 +367,7 @@ function drawChart(canvas, trendKeys) {
     }
   }
 
-  ctx.fillStyle = '#5f6d77';
+  ctx.fillStyle = '#54635a';
   ctx.font = chartFont;
   const ticks = timeTicks(viewport.first, viewport.last, width < 430 ? 3 : 4);
   for (const [index, time] of ticks.entries()) {
@@ -463,11 +463,12 @@ function attachChartInteraction(figure, canvas) {
     guide.style.height = `${chart.bottom - chart.top}px`;
     guide.hidden = false;
 
-    const tooltipWidth = 176;
-    const preferredLeft = guideX + 10;
-    tooltip.style.left = `${preferredLeft + tooltipWidth > figure.clientWidth - 8 ? guideX - tooltipWidth - 10 : preferredLeft}px`;
-    tooltip.style.top = `${canvas.offsetTop + chart.top + 4}px`;
     tooltip.hidden = false;
+    const tooltipWidth = tooltip.offsetWidth;
+    const maxLeft = figure.clientWidth - tooltipWidth - 4;
+    const preferredLeft = guideX + 10 <= maxLeft ? guideX + 10 : guideX - tooltipWidth - 10;
+    tooltip.style.left = `${Math.max(4, Math.min(preferredLeft, maxLeft))}px`;
+    tooltip.style.top = `${canvas.offsetTop + chart.top + 4}px`;
     figure.classList.add('is-inspecting');
     canvas._lastPointer = { clientX: event.clientX, clientY: event.clientY };
   };
@@ -523,7 +524,7 @@ function renderCharts() {
       figure.className = 'trend-chart' + (trendState.mode === 'combined' ? ' trend-chart--combined' : '');
       const caption = document.createElement('figcaption');
       const title = document.createElement('strong');
-      title.textContent = group.length === 1 ? trendMeta[group[0]].label : '多指标对照';
+      title.textContent = group.length === 1 ? trendMeta[group[0]].label : '同一时间轴';
       const detail = document.createElement('span');
       caption.append(title, detail);
       const canvas = document.createElement('canvas');
@@ -544,8 +545,8 @@ function renderCharts() {
 
   for (const view of chartViews) {
     view.detail.textContent = view.group.length === 1
-      ? `${trendMeta[view.group[0]].unit} · 当前 ${latestDisplayValue(view.group[0])}`
-      : '独立纵轴 · 共用时间轴';
+      ? `当前 ${latestDisplayValue(view.group[0])}`
+      : '各指标使用独立纵轴';
     view.description.textContent = chartDescription(view.group);
     view.canvas._chartModel = drawChart(view.canvas, view.group);
     view.canvas._refreshInspect?.();

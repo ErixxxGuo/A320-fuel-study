@@ -3,33 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0a2435">
+  <meta name="theme-color" content="#f5f3ed">
   <title>A320neo 爬升速度试验</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body id="top">
   <svg class="icon-sprite" aria-hidden="true">
     <symbol id="icon-plane" viewBox="0 0 24 24">
       <path d="M10.1 3.4 12 2l1.9 1.4v6.8l5.9 3.4v2.2l-5.9-1.8v3.1l1.8 1.4v2.5L12 20l-3.7 1v-2.5l1.8-1.4v-3.1l-5.9 1.8v-2.2l5.9-3.4V3.4Z"/>
-    </symbol>
-    <symbol id="icon-altitude" viewBox="0 0 24 24">
-      <path d="M3 19.5h18"/><path d="m5.5 16 5.2-7 3.1 4 2.2-3 3 6"/>
-    </symbol>
-    <symbol id="icon-speed" viewBox="0 0 24 24">
-      <path d="M4.7 16.8a8 8 0 1 1 14.6 0"/><path d="M6.5 17h11"/><path d="m12 16 3.4-4.2"/><path d="M12 13.2v.1"/>
-    </symbol>
-    <symbol id="icon-route" viewBox="0 0 24 24">
-      <circle cx="6" cy="17.5" r="2"/><circle cx="18" cy="6.5" r="2"/><path d="M8 17.5h3.5a3 3 0 0 0 3-3v-5a3 3 0 0 1 3-3"/>
-    </symbol>
-    <symbol id="icon-climb" viewBox="0 0 24 24">
-      <path d="M4 19h16"/><path d="m6 15.5 4-4 3 2 5-7"/><path d="M14.8 6.5H18v3.2"/>
-    </symbol>
-    <symbol id="icon-fuel" viewBox="0 0 24 24">
-      <path d="M6 20V7.5A2.5 2.5 0 0 1 8.5 5H13a2 2 0 0 1 2 2v13"/><path d="M5 20h11"/><path d="M9 9h3"/><path d="M15 10h2l2 2v5.5a1.5 1.5 0 0 1-3 0V13"/>
-    </symbol>
-    <symbol id="icon-burn" viewBox="0 0 24 24">
-      <path d="M12.6 3.5c.3 2.6-2.3 3.4-2.3 5.6 0 1-.6 1.6-1.2 1.6-.9 0-1.4-.8-1.4-1.8-1.1 1.4-1.7 3-1.7 4.5 0 3.4 2.7 5.6 6 5.6s6-2.2 6-5.6c0-4.2-3.1-6.5-5.4-9.9Z"/><path d="M12.4 12c.1 1.7-1.4 2.1-1.4 3.5 0 1 .8 1.8 1.8 1.8s1.8-.8 1.8-1.8c0-1.2-.9-2.2-2.2-3.5Z"/>
     </symbol>
     <symbol id="icon-record" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>
@@ -37,175 +19,164 @@
   </svg>
 
   <header class="site-header">
-    <a class="brand" href="#top" aria-label="返回页面顶部">
-      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#icon-plane"/></svg></span>
-      <span class="brand-copy"><strong>A320 Climb</strong><span>X-Plane 12 · ToLiss A320neo</span></span>
-    </a>
-    <div class="header-controls">
-      <span class="status" id="connection" role="status" data-tone="idle">正在连接</span>
-      <button type="button" id="mode" class="mode-toggle" aria-pressed="false">预览演示</button>
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="返回页面顶部">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#icon-plane"/></svg></span>
+        <span class="brand-copy"><strong>A320 Climb</strong><span>EPQ 飞行试验</span></span>
+      </a>
+      <div class="header-controls">
+        <span class="status" id="connection" role="status" data-tone="idle">正在连接</span>
+        <button type="button" id="mode" class="mode-toggle" aria-pressed="false">预览演示</button>
+      </div>
     </div>
   </header>
 
-  <main class="workspace" id="top">
+  <main class="workspace">
     <section class="page-intro" aria-labelledby="page-title">
-      <div>
-        <h1 id="page-title">爬升速度试验</h1>
-        <p>比较不同爬升目标速度的燃油消耗与飞行用时</p>
-      </div>
+      <h1 id="page-title">爬升速度试验</h1>
+      <p>比较不同目标空速下的航段油耗与用时</p>
     </section>
 
     <p class="notice" id="notice" role="status" hidden></p>
 
-    <section class="flight-deck" aria-labelledby="telemetry-title">
-      <div class="primary-panel">
-        <div class="panel-heading">
-          <h2 id="telemetry-title">当前飞行</h2>
+    <div class="analysis-layout">
+      <section class="flight-deck" aria-labelledby="telemetry-title">
+        <div class="panel-heading deck-heading">
+          <h2 id="telemetry-title">飞行遥测 <span>ToLiss A320neo</span></h2>
           <p class="source" id="source">等待连接</p>
         </div>
         <dl class="primary-readouts">
-          <div>
-            <dt><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-altitude"/></svg>海拔高度</dt>
-            <dd><output id="altitude">—</output><span>ft</span></dd>
-          </div>
           <div class="airspeed-readout">
-            <dt><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-speed"/></svg>指示空速</dt>
+            <dt>指示空速 <span>IAS</span></dt>
             <dd><output id="ias">—</output><span>kt</span></dd>
           </div>
           <div>
-            <dt><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-climb"/></svg>垂直速度</dt>
-            <dd><output id="vs">—</output><span>ft/min</span></dd>
+            <dt>海拔高度</dt>
+            <dd><output id="altitude">—</output><span>ft</span></dd>
           </div>
-        </dl>
-        <dl class="flight-strip">
-          <div><dt>地速</dt><dd><span id="gs">—</span> kt</dd></div>
-          <div><dt>位置</dt><dd id="position">—</dd></div>
-          <div><dt>模拟器飞行计时</dt><dd id="sim-time">—</dd></div>
-          <div><dt>采样时间 UTC</dt><dd id="timestamp">—</dd></div>
-        </dl>
-      </div>
-
-      <aside class="fuel-panel" aria-labelledby="fuel-title">
-        <div class="panel-heading">
-          <h2 id="fuel-title">燃油状态</h2>
-          <svg class="heading-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-fuel"/></svg>
-        </div>
-        <dl class="fuel-readouts">
-          <div>
+          <div class="fuel-readout">
             <dt>剩余燃油</dt>
             <dd><output id="fuel">—</output><span>kg</span></dd>
           </div>
-          <div>
-            <dt>发动机总流量</dt>
-            <dd><output id="flow">—</output><span>kg/h</span></dd>
-          </div>
-          <div>
-            <dt>飞机总重量</dt>
-            <dd id="weight">—</dd>
-          </div>
         </dl>
-      </aside>
-    </section>
-
-    <div class="analysis-layout">
-    <section class="panel trend-panel" aria-labelledby="trend-title">
-      <div class="panel-heading">
-        <div>
-          <h2 id="trend-title">实时趋势</h2>
-          <p class="source" id="trend-source">最近 120 个采样点</p>
-        </div>
-        <div class="trend-mode" role="group" aria-label="图表布局">
-          <button type="button" class="mode-button is-active" data-chart-mode="split" aria-pressed="true">分开展示</button>
-          <button type="button" class="mode-button" data-chart-mode="combined" aria-pressed="false">合并展示</button>
-        </div>
-      </div>
-
-      <div class="trend-picker" id="trend-picker" role="group" aria-label="选择趋势数据">
-        <label><input type="checkbox" name="trend-field" value="ias_kt" checked><span>指示空速 <small>IAS · kt</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="true_airspeed_kt"><span>真空速 <small>TAS · kt</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="mach"><span>马赫数 <small>Mach</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="altitude_ft" checked><span>海拔高度 <small>ft MSL</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="total_fuel_flow_kg_h" checked><span>瞬时耗油量 <small>kg/h</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="groundspeed_kt"><span>地速 <small>GS · kt</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="vertical_speed_fpm"><span>垂直速度 <small>ft/min</small></span></label>
-        <label><input type="checkbox" name="trend-field" value="fuel_remaining_kg"><span>剩余燃油 <small>kg</small></span></label>
-      </div>
-      <div id="trend-charts" class="charts"></div>
-    </section>
-
-    <section class="panel record-panel" aria-labelledby="record-title">
-      <div class="panel-heading">
-        <div>
-          <h2 id="record-title">实验记录</h2>
-          <p class="source" id="run-status" aria-live="polite">尚未记录</p>
-        </div>
-        <span class="record-indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-record"/></svg></span>
-      </div>
-
-      <form id="record-form">
-        <div class="record-grid">
-          <div class="field">
-            <label for="label">实验标签</label>
-            <input id="label" maxlength="100" placeholder="留空则自动命名，例如 300 KIAS run 01">
-          </div>
-          <details class="experiment-settings">
-            <summary>实验条件 <span id="experiment-summary">300 KIAS · M0.78 · FL300</span></summary>
-            <div class="experiment-grid">
-              <label>目标 IAS <span>kt</span><input id="target-ias" type="number" min="100" max="400" step="1" value="300" required></label>
-              <label>目标马赫 <span>Mach</span><input id="target-mach" type="number" min="0.3" max="0.95" step="0.01" value="0.78" required></label>
-              <label>目标巡航高度 <span>ft</span><input id="target-altitude" type="number" min="3000" max="45000" step="100" value="30000" required></label>
-              <label>发动机<select id="engine-model" required><option value="" selected disabled>请选择</option><option value="PW1127G-JM">PW1127G-JM</option><option value="LEAP-1A26">LEAP-1A26</option></select></label>
-              <label>成本指数<input id="cost-index" type="number" min="0" max="999" step="1" value="0" required></label>
-              <label>航路<input id="route" type="text" maxlength="120" value="EGLL-LFMN" required></label>
-              <label>重复序号<input id="run-number" type="number" min="1" max="999" step="1" value="1" required></label>
-              <label>起点参照<input id="start-reference" type="text" maxlength="120" placeholder="速度切换航路点"></label>
-              <label class="wide">终点参照<input id="end-reference" type="text" maxlength="120" placeholder="共同测量终点"></label>
-            </div>
-          </details>
-          <details class="black-box-fields">
-            <summary>原始 CSV 字段 <span id="selected-count">已选 17 项</span></summary>
-            <div class="field-actions"><span>配置保存内容</span><button type="button" id="select-all" class="text-button">全选</button><button type="button" id="select-none" class="text-button">清空</button></div>
-            <div class="field-grid">
-              <label><input type="checkbox" name="record-field" value="ias_kt" checked><span>指示空速 <small>IAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="true_airspeed_kt" checked><span>真空速 <small>TAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="mach" checked><span>马赫数 <small>Mach</small></span></label><label><input type="checkbox" name="record-field" value="groundspeed_kt" checked><span>地速 <small>GS · kt</small></span></label><label><input type="checkbox" name="record-field" value="vertical_speed_fpm" checked><span>垂直速度 <small>ft/min</small></span></label><label><input type="checkbox" name="record-field" value="altitude_ft" checked><span>海拔高度 <small>ft MSL</small></span></label>
-              <label><input type="checkbox" name="record-field" value="fuel_remaining_kg" checked><span>剩余燃油 <small>kg</small></span></label><label><input type="checkbox" name="record-field" value="total_fuel_flow_kg_h" checked><span>总燃油流量 <small>kg/h</small></span></label><label><input type="checkbox" name="record-field" value="latitude" checked><span>纬度 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="longitude" checked><span>经度 <small>°</small></span></label>
-              <label><input type="checkbox" name="record-field" value="heading_true_deg" checked><span>真航向 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="total_weight_kg" checked><span>飞机总重 <small>kg</small></span></label><label><input type="checkbox" name="record-field" value="outside_air_temp_c" checked><span>外界温度 <small>°C</small></span></label>
-              <label><input type="checkbox" name="record-field" value="wind_speed_kt" checked><span>风速 <small>kt</small></span></label><label><input type="checkbox" name="record-field" value="wind_direction_deg" checked><span>风向 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="engine_1_fuel_flow_kg_s" checked><span>1 号发动机流量 <small>kg/s</small></span></label><label><input type="checkbox" name="record-field" value="engine_2_fuel_flow_kg_s" checked><span>2 号发动机流量 <small>kg/s</small></span></label>
-            </div>
-          </details>
-        </div>
-
-        <div class="record-controls">
-          <div class="actions record-actions">
-            <button id="start" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-record"/></svg>开始记录</button>
-            <button type="button" id="stop" class="secondary" disabled>停止记录</button>
-          </div>
-          <p class="readiness" id="record-readiness" role="status">正在检查记录条件…</p>
-        </div>
-      </form>
-
-      <div class="record-output">
-        <dl class="totals">
-          <div><dt>记录时长</dt><dd id="duration">—</dd></div>
-          <div><dt>有效模拟时长</dt><dd id="valid-time">—</dd></div>
-          <div><dt>累计距离</dt><dd id="distance">—</dd></div>
-          <div><dt>油箱差值消耗</dt><dd id="used">—</dd></div>
-          <div><dt>流量积分消耗</dt><dd id="integrated">—</dd></div>
-          <div class="efficiency"><dt>单位距离燃油消耗</dt><dd id="efficiency">—</dd></div>
+        <dl class="flight-secondary">
+          <div><dt>垂直速度</dt><dd><output id="vs">—</output> <span>ft/min</span></dd></div>
+          <div><dt>发动机总流量</dt><dd><output id="flow">—</output> <span>kg/h</span></dd></div>
+          <div><dt>地速</dt><dd><span id="gs">—</span> <span>kt</span></dd></div>
         </dl>
-        <div class="record-notes">
-          <p class="source" id="comparison" hidden></p>
-          <p class="notice" role="status" id="quality" hidden></p>
-          <div class="downloads" id="exports" hidden>
-            <a class="secondary button" id="raw-export" download>下载原始 CSV</a>
-            <a class="secondary button" id="metrics-export" download>下载指标 CSV</a>
+        <details class="telemetry-details">
+          <summary>更多遥测</summary>
+          <dl class="flight-strip">
+            <div><dt>飞机总重</dt><dd id="weight">—</dd></div>
+            <div><dt>位置</dt><dd id="position">—</dd></div>
+            <div><dt>模拟器飞行计时</dt><dd id="sim-time">—</dd></div>
+            <div><dt>采样时间 UTC</dt><dd id="timestamp">—</dd></div>
+          </dl>
+        </details>
+      </section>
+
+      <section class="panel record-panel" aria-labelledby="record-title">
+        <form id="record-form">
+          <div class="session-control">
+            <div class="panel-heading">
+              <div>
+                <h2 id="record-title">实验记录</h2>
+                <p class="source" id="run-status" aria-live="polite">尚未记录</p>
+              </div>
+              <span class="record-indicator"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-record"/></svg></span>
+            </div>
+            <div class="record-controls">
+              <div class="actions record-actions">
+                <button id="start" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-record"/></svg>开始记录</button>
+                <button type="button" id="stop" class="secondary" disabled>停止记录</button>
+              </div>
+              <p class="readiness" id="record-readiness" role="status">正在检查记录条件…</p>
+            </div>
+          </div>
+          <div class="record-grid">
+            <div class="field">
+              <label for="label">实验标签</label>
+              <input id="label" maxlength="100" placeholder="留空时自动命名">
+            </div>
+            <details class="experiment-settings">
+              <summary><strong>实验条件</strong><span id="experiment-summary">300 KIAS · M0.78 · FL300</span></summary>
+              <div class="experiment-grid">
+                <label>目标 IAS（kt）<input id="target-ias" type="number" min="100" max="400" step="1" value="300" required></label>
+                <label>目标马赫<input id="target-mach" type="number" min="0.3" max="0.95" step="0.01" value="0.78" required></label>
+                <label>目标巡航高度（ft）<input id="target-altitude" type="number" min="3000" max="45000" step="100" value="30000" required></label>
+                <label>发动机<select id="engine-model" required><option value="" selected disabled>请选择</option><option value="PW1127G-JM">PW1127G-JM</option><option value="LEAP-1A26">LEAP-1A26</option></select></label>
+                <label>成本指数<input id="cost-index" type="number" min="0" max="999" step="1" value="0" required></label>
+                <label>航路<input id="route" type="text" maxlength="120" value="EGLL-LFMN" required></label>
+                <label>重复序号<input id="run-number" type="number" min="1" max="999" step="1" value="1" required></label>
+                <label>起点参照<input id="start-reference" type="text" maxlength="120" placeholder="速度切换航路点"></label>
+                <label class="wide">终点参照<input id="end-reference" type="text" maxlength="120" placeholder="共同测量终点"></label>
+              </div>
+            </details>
+            <details class="black-box-fields">
+              <summary>原始 CSV 字段 <span id="selected-count">已选 17 项</span></summary>
+              <div class="field-actions"><span>选择记录字段</span><button type="button" id="select-all" class="text-button">全选</button><button type="button" id="select-none" class="text-button">清空</button></div>
+              <div class="field-grid">
+                <label><input type="checkbox" name="record-field" value="ias_kt" checked><span>指示空速 <small>IAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="true_airspeed_kt" checked><span>真空速 <small>TAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="mach" checked><span>马赫数 <small>Mach</small></span></label><label><input type="checkbox" name="record-field" value="groundspeed_kt" checked><span>地速 <small>GS · kt</small></span></label><label><input type="checkbox" name="record-field" value="vertical_speed_fpm" checked><span>垂直速度 <small>ft/min</small></span></label><label><input type="checkbox" name="record-field" value="altitude_ft" checked><span>海拔高度 <small>ft MSL</small></span></label>
+                <label><input type="checkbox" name="record-field" value="fuel_remaining_kg" checked><span>剩余燃油 <small>kg</small></span></label><label><input type="checkbox" name="record-field" value="total_fuel_flow_kg_h" checked><span>总燃油流量 <small>kg/h</small></span></label><label><input type="checkbox" name="record-field" value="latitude" checked><span>纬度 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="longitude" checked><span>经度 <small>°</small></span></label>
+                <label><input type="checkbox" name="record-field" value="heading_true_deg" checked><span>真航向 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="total_weight_kg" checked><span>飞机总重 <small>kg</small></span></label><label><input type="checkbox" name="record-field" value="outside_air_temp_c" checked><span>外界温度 <small>°C</small></span></label>
+                <label><input type="checkbox" name="record-field" value="wind_speed_kt" checked><span>风速 <small>kt</small></span></label><label><input type="checkbox" name="record-field" value="wind_direction_deg" checked><span>风向 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="engine_1_fuel_flow_kg_s" checked><span>1 号发动机流量 <small>kg/s</small></span></label><label><input type="checkbox" name="record-field" value="engine_2_fuel_flow_kg_s" checked><span>2 号发动机流量 <small>kg/s</small></span></label>
+              </div>
+            </details>
+          </div>
+        </form>
+
+        <div class="record-output">
+          <h3>记录汇总</h3>
+          <dl class="totals">
+            <div><dt>油箱差值消耗</dt><dd id="used">—</dd></div>
+            <div><dt>有效模拟时长</dt><dd id="valid-time">—</dd></div>
+            <div class="efficiency"><dt>单位距离燃油消耗</dt><dd id="efficiency">—</dd></div>
+            <div><dt>记录时长</dt><dd id="duration">—</dd></div>
+            <div><dt>累计距离</dt><dd id="distance">—</dd></div>
+            <div><dt>流量积分消耗</dt><dd id="integrated">—</dd></div>
+          </dl>
+          <div class="record-notes">
+            <p class="source" id="comparison" hidden></p>
+            <p class="notice" role="status" id="quality" hidden></p>
+            <div class="downloads" id="exports" hidden>
+              <a class="secondary button" id="raw-export" download>下载原始 CSV</a>
+              <a class="secondary button" id="metrics-export" download>下载指标 CSV</a>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="panel trend-panel" aria-labelledby="trend-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="trend-title">实时趋势</h2>
+            <p class="source" id="trend-source">等待采样</p>
+          </div>
+          <div class="trend-mode" role="group" aria-label="图表布局">
+            <button type="button" class="mode-button" data-chart-mode="split" aria-pressed="false">分图</button>
+            <button type="button" class="mode-button is-active" data-chart-mode="combined" aria-pressed="true">共用时间轴</button>
+          </div>
+        </div>
+
+        <details class="trend-options">
+          <summary>图表指标</summary>
+          <div class="trend-picker" id="trend-picker" role="group" aria-label="选择趋势数据">
+            <label><input type="checkbox" name="trend-field" value="ias_kt" checked><span>指示空速 <small>IAS · kt</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="true_airspeed_kt"><span>真空速 <small>TAS · kt</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="mach"><span>马赫数 <small>Mach</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="altitude_ft" checked><span>海拔高度 <small>ft MSL</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="total_fuel_flow_kg_h" checked><span>瞬时耗油量 <small>kg/h</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="groundspeed_kt"><span>地速 <small>GS · kt</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="vertical_speed_fpm"><span>垂直速度 <small>ft/min</small></span></label>
+            <label><input type="checkbox" name="trend-field" value="fuel_remaining_kg"><span>剩余燃油 <small>kg</small></span></label>
+          </div>
+        </details>
+        <div id="trend-charts" class="charts"></div>
+      </section>
     </div>
 
     <details class="diagnostics" id="diagnostics">
-      <summary>DataRef 诊断</summary>
+      <summary>DataRef 诊断 <span>绑定状态与原始读数</span></summary>
       <p class="source">正式实验前需将关键读数与 ToLiss 仪表对照。</p>
       <p id="aircraft" class="source"></p>
       <div class="table-wrap">

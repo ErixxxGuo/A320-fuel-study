@@ -1,3 +1,10 @@
 # Track project files; exclude generated Python caches.
 __pycache__/
 *.py[cod]
+
+# Exclude generated browser profiles, caches and review screenshots.
+ai_temp/node-compile-cache/
+ai_temp/ui-review-chrome*/
+ai_temp/ui-round*/
+ai_temp/ui-*.png
+ai_temp/EPQ-UI-*.png

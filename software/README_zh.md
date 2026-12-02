@@ -41,16 +41,6 @@ npm start
 - DataRef ID 在运行时发现，不写死在代码中。
 - 页面显示实际绑定、类型、单位和当前读数。
 
-当前记录字段：
-
-- 位置：纬度、经度、真航向。
-- 速度：IAS、TAS、Mach、地速、垂直速度。
-- 状态：MSL 高度、总重。
-- 燃油：剩余燃油、左右发动机流量和总流量。
-- 环境：外界温度、风速、风向。
-- 运行状态：暂停、倍率、地面倍率、回放和传输方式。
-- 实验条件：目标速度、Mach、高度、发动机、航路、成本指数、重复序号和起止参照。
-
 ## 计算
 
 ### 总耗油
@@ -89,7 +79,7 @@ Fuel\ Integrated = \sum \overline{\dot m}_{fuel}\Delta t
 
 ### `raw.csv`
 
-当前 40 列，保存飞行读数、质量状态和实验条件。
+保存飞行读数、质量状态和实验条件。
 
 `raw.csv` 使用便于分析的常用单位：
 
@@ -104,7 +94,7 @@ Fuel\ Integrated = \sum \overline{\dot m}_{fuel}\Delta t
 
 ### `metrics.csv`
 
-当前 27 列，保存：
+保存：
 
 - 累计有效时间。
 - 地速积分距离和经纬度距离。
@@ -119,7 +109,7 @@ Fuel\ Integrated = \sum \overline{\dot m}_{fuel}\Delta t
 
 ## 验证
 
-- `npm test` 当前 9 项通过。
+- `npm test` 当前全部通过。
 - 测试覆盖 WebSocket、REST 回退、失效 DataRef、发动机数组、实验条件、距离计算、CSV 输出和重启恢复。
 - 页面在 1440px 和 375px 浏览器宽度下检查过，无横向溢出。
 - 当前 X-Plane 未运行，ToLiss 的燃油、TAS、Mach、温度和风数据仍需实机对照。
