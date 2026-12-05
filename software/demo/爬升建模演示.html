@@ -1,0 +1,156 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>爬升实验台 · 10,000 ft → FL350</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192f4a;font:16px/1.55 Barlow,"Microsoft YaHei",sans-serif}main{max-width:1450px;margin:auto;padding:20px clamp(14px,4vw,60px) 36px}header,.row,nav,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #bec9d5;padding-bottom:15px}h1{font-size:clamp(25px,3vw,39px);line-height:1.2;margin:0}header span,small{font-size:14px;color:#51667c}nav{justify-content:start;gap:0;margin:18px 0}button,select,input{font:inherit}button,select{cursor:pointer}button{border:1px solid #b7c5d0;background:white;color:#203a56;border-radius:4px;padding:8px 15px}button[aria-pressed=true]{background:#203a56;color:white}nav button{border-radius:0}nav button+button{border-left:0}.desk{display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px;align-items:start}.controls,.sheet{background:white;border:1px solid #c9d4df;border-radius:9px;padding:20px}.controls h2,.sheet h2{margin:0 0 7px;font-size:21px}.controls p,details p{font-size:14px;color:#4e6378}label{display:block;margin:15px 0}select{float:right;padding:2px 6px;border:1px solid #9faebe;border-radius:4px}input[type=range]{width:100%;margin:6px 0;accent-color:#1477aa}.b input{accent-color:#bd621e}.a b,.vA{color:#086d9e}.b b,.vB{color:#a24a16}output{float:right;font-variant-numeric:tabular-nums}summary{cursor:pointer}details{margin-top:15px}p{margin:7px 0 12px}.plot{background:#152b44;color:#f4f7fb;padding:20px 20px 10px;border-radius:9px}.plot button{font-size:14px;padding:5px 10px}.plot button[aria-pressed=true]{background:#cee9f8;color:#182f46}.plot button[aria-pressed=false]{background:transparent;color:#dae4ee}.plot h2{margin:0;font-size:22px}#chart{display:block;width:100%;height:auto}.legend{justify-content:start;color:#d4dfeb;font-size:14px;gap:20px}.legend b{font-size:18px}.keyA{color:#79dafa}.keyB{color:#ffac6e}.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:12px}.readouts div{background:white;border-left:4px solid #1477aa;padding:9px 16px}.readouts div+div{border-color:#ca722e}.readouts strong{font-size:23px}.readouts small{display:block}.probe{display:block;margin:12px 0 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:7px;border-bottom:1px solid #d5dfe6}td:first-child,th:first-child{text-align:left}.group th{background:#e8eff5;font-weight:600}.callout{padding:10px 14px;background:#e6f3f5;border-left:3px solid #278591;margin:14px 0}.eq{display:flex;gap:18px;align-items:center;margin:14px 0;background:#eff4f7;padding:12px;flex-wrap:wrap}.eq math{font-size:1.4rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}h3{margin:15px 0 4px;font-size:17px}[hidden]{display:none!important}.method p{max-width:76ch}footer{margin-top:12px;color:#546a7d;font-size:13px}@media(max-width:850px){.desk{grid-template-columns:1fr}.controls{padding:12px 16px}.controls label{margin:7px 0}.speeds{display:flex;gap:15px}.speeds label{flex:1}.plot{padding:12px 8px}.sheet{padding:12px}td,th{padding:5px 2px;font-size:14px}}
+header a{color:#124867;font-size:15px}header h1{font-family:Barlow,"Segoe UI","Microsoft YaHei",sans-serif} .takeaway{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#c4d4df;border-radius:8px;overflow:hidden;margin:0 0 12px}.takeaway div{background:#e5eff4;padding:11px 18px}.takeaway small,.takeaway strong{display:block}.takeaway strong{font-size:clamp(17px,2vw,25px)}.controls button{width:100%;margin-top:10px}.controls details label{display:flow-root}select{max-width:50%}.readouts small{font-variant-numeric:tabular-nums}.plot{padding-top:14px}#chart{max-height:310px}nav button:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #db9b2c;outline-offset:3px}@media(max-width:570px){.takeaway div{padding:8px}.controls .speeds{display:block}.plot .row{gap:4px}.legend{gap:8px}nav button{padding:6px 9px}.controls select{max-width:45%}}.tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid #39516a;padding-top:8px}.tools small,.tools output{color:#d4dfeb}.tools output{min-width:40px;text-align:center}.tools small{margin-left:auto}.tools button{background:#e5f1f6}#chart{touch-action:none}.probe{padding:10px 12px;background:#fff9e7;border-left:3px solid #b78a24}.probe output{font-weight:bold}.probe small{clear:both}</style><main><header><h1>爬升实验台</h1><span>自设爬升实验 · 10,000 ft 起步 · 180 NM 终点</span><a id="language" href="climb-lab-en.html" lang="en">English</a></header><nav aria-label="演示视图"><button data-tab="0">飞行剖面</button><button data-tab="1">油耗与时间对比</button><button data-tab="2">方法与公式</button></nav><div class="desk"><aside class="controls"><h2>两组怎么飞？</h2><p>拖动 B，观察曲线变平的位置。切换横轴可分别读出到顶的距离和时间。</p><div class="speeds"><label class="a"><b>A　基准</b><output id="outA"></output><input id="a" type="range" min="250" max="340" step="5" value="260" aria-label="A 目标指示空速"></label><label class="b"><b>B　比较</b><output id="outB"></output><input id="b" type="range" min="250" max="340" step="5" value="330" aria-label="B 目标指示空速"></label></div><details><summary>共同输入与来源</summary><label>起点质量 (t)<select id="mass"><option>60</option><option selected>65</option><option>70</option></select></label><label>巡航高度 (ft)<select id="alt"><option>31000</option><option>33000</option><option selected>35000</option></select></label><label>共同 Mach<select id="mach"><option>0.76</option><option selected>0.78</option><option>0.80</option></select></label><label>耗油速度斜率 b<select id="slope"><option value="0">0.00</option><option value="0.05">0.05</option><option value="0.1">0.10</option><option value="0.15">0.15</option><option value="0.2">0.20</option><option value="0.25">0.25</option><option value="0.3">0.30</option><option value="0.35">0.35</option><option value="0.4">0.40</option><option value="0.45">0.45</option><option value="0.5" selected>0.50</option><option value="0.55">0.55</option><option value="0.6">0.60</option><option value="0.65">0.65</option><option value="0.7">0.70</option><option value="0.75">0.75</option><option value="0.8">0.80</option><option value="0.85">0.85</option><option value="0.9">0.90</option><option value="0.95">0.95</option><option value="1">1.00</option></select></label><p>统一从 10,000 ft、250 KIAS 开始，前 2,000 ft 内逐渐加速。终点固定在 180 NM。静风、标准大气和相同初始质量使两档速度可以直接比较。</p></details><button id="reset">恢复示例设置</button></aside><div>
+<section id="profile"><div class="takeaway"><div><small>首次到达巡航高度</small><strong id="tocLead"></strong></div><div><small>到达共同终点</small><strong id="finishLead"></strong></div></div><div class="plot"><div class="row"><h2>爬升顶点在哪里？</h2><div><button id="byDist">按距离</button> <button id="byTime">按时间</button></div></div><div class="legend"><span><b class="keyA">━</b> <span id="keyA"></span></span><span><b class="keyB">┄</b> <span id="keyB"></span></span><span>圆点 / 菱形为爬升顶点</span></div><svg id="chart" viewBox="0 0 850 310" role="img" aria-label="两组高度随距离或时间变化的剖面"></svg><div class="tools"><button id="tops">聚焦两个顶点</button><button id="zoomOut" aria-label="缩小">−</button><output id="scale"></output><button id="zoomIn" aria-label="放大">＋</button><button id="fit">查看全程</button><small>滚轮缩放 · 拖动平移</small></div></div><label class="probe">选取一个 100 ft 高度层 <output id="outH"></output><small style="display:block">拖动滑块移动图中的金色参考线，读取 A、B 穿过这一层时的爬升率。</small><input type="range" id="probe" min="10000" max="34900" step="100" value="20000"></label><div class="readouts" id="rates"></div><p id="topNote" class="callout"></p></section>
+<section id="compare" class="sheet" hidden><h2>两组飞行，两个终点定义</h2><p>先比较首次到达同一高度，再比较飞过同一航点。差值统一取 B − A。</p><table><thead><tr><th>指标</th><th id="headA"></th><th id="headB"></th><th>B − A</th></tr></thead><tbody id="results"></tbody></table><details><summary>油耗敏感性与文献对照</summary><p id="fuelSensitivity"></p><p>在 65 t、180 NM、FL350、M0.78 和 b=0.5 情景下，320 相对 300 KIAS 节省 20.3 秒，多耗 9.6 kg。Airbus 的早期 A318/A319/A320 固定航程参照值为节省 24 秒、多耗 30 kg。机型与试验条件有差异。 <a href="https://ansperformance.eu/library/airbus-fuel-economy.pdf#page=36">Airbus §5.2.4</a></p></details><p id="verdict" class="callout"></p><details><summary>怎样选最优档？</summary><label>相对 A 至少早到 (s)<select id="goal"><option>0</option><option selected>10</option><option>20</option><option>40</option><option>60</option></select></label><p id="winner"></p></details></section>
+<section id="method" class="sheet method" hidden><h2>从一层高度推到整段航程</h2><p>把爬升分成约 100 ft 的小层，在速度制度切换处拆层。把目标 IAS 近似为 CAS，按标准大气换成 TAS。每层均用 SI 单位计算。</p><div class="eq"><math><mrow><mi>Δt</mi><mo>=</mo><mfrac><mrow><mi>m</mi><mo>[</mo><mi>g</mi><mi>Δh</mi><mo>+</mo><mo>(</mo><msubsup><mi>V</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><msubsup><mi>V</mi><mn>1</mn><mn>2</mn></msubsup><mo>)</mo><mo>/</mo><mn>2</mn><mo>]</mo></mrow><mrow><mo>(</mo><mi>T</mi><mo>−</mo><mi>D</mi><mo>)</mo><mover><mi>V</mi><mo>¯</mo></mover></mrow></mfrac></mrow></math><span>爬高与加速所需能量 ÷ 剩余功率</span></div><p>m 是本层中点质量的估计值，T、D 是双发总推力和阻力，V₁、V₂ 是层首和层末真空速。由层高除以时间得到爬升率，由双发流量乘时间得到耗油。</p><div class="eq"><math><mi>R</mi><mo>=</mo><mfrac><mi>Δh</mi><mi>Δt</mi></mfrac><mspace width="1em"/><mi>ΔF</mi><mo>=</mo><mi>f</mi><mi>Δt</mi></math></div><p id="example" class="callout"></p><p>每层扣除已耗燃油。到顶时若低于共同巡航 Mach，另算同高度加速至巡航速度所需的时间、油量和距离。最后用剩余航程除以巡航地速，加上巡航耗油。</p><details><summary>LaTeX 源码与发动机假设</summary><pre>\Delta t=\frac{m[g\Delta h+(V_2^2-V_1^2)/2]}{(T-D)\bar V}
+R=\frac{\Delta h}{\Delta t},\quad \Delta F=f\Delta t
+q=\rho V^2/2,\quad D=qSC_{D0}+k(mg)^2/(qS)</pre><p>S=124 m²，Cᴅ₀=0.017，k=0.038。示例推力 T=140,000(ρ/1.225)<sup>0.8</sup> N。双发流量 f=0.000016T[1+b(V/V₃₀₀−1)] kg/s。V₃₀₀ 为同高度基准计划的 TAS。平飞加速沿用该层推力并分步积分，巡航流量固定 0.60 kg/s。假设适用于本次敏感性演示，忽略转弯、波阻及改平瞬态。</p></details><details><summary>备选计算方法与验证</summary><p><b>预试飞分层法。</b> 若缺少可信推力数据，按速度和高度层测平均爬升率 R、双发流量 f 和地速。用 Δh/R 估时、fΔt 估油，用独立飞行检验。</p><p><b>模型生成轨迹，再以 OpenAP 估油。</b> 用质量、TAS、高度、垂直速度及加速度算油耗，比较两种发动机模型给出的差值。正式试飞在共同起点与终点 记录时间和油箱差，独立检验两组预测。</p><p>推导依据为 EUROCONTROL BADA 总能量方程。备选燃油模型见 Sun 等，2020，doi:10.3390/aerospace7080104。</p></details></section></div></div><footer>教学预测 · 推力与燃油流量采用假设参数，尚待 ToLiss 配对试飞校准。</footer></main><script>
+const distance=180, start=10000, foot=0.3048, kt=1852/3600, g=9.80665;
+const el=id=>document.getElementById(id);
+const val=id=>Number(el(id).value);
+let tab=0,timeAxis=false;
+function air(h,target){
+ const temp=288.15-.0065*h*foot,delta=(temp/288.15)**(g/(287.05*.0065));
+ const cas=250+(target-250)*Math.min(1,(h-start)/2000);
+ const impact=(1+(cas*kt/340.294)**2/5)**3.5-1;
+ const rawMach=Math.sqrt(5*((1+impact/delta)**(2/7)-1));
+ const sound=Math.sqrt(1.4*287.05*temp);
+ return {v:Math.min(val('mach'),rawMach)*sound,rho:101325*delta/(287.05*temp),rawMach,sound};
+}
+function calculate(target,step=100,fuelSlope=val('slope')){
+ const initial=val('mass')*1000,top=val('alt'),mach=val('mach');let mass=initial,t=0,x=0;const layers=[];
+ function advance(h,end,v1,v2,v,rho){
+  const qS=.5*rho*v*v*124, thrust=140000*(rho/1.225)**.8;
+  const flow=.000016*thrust*(1+fuelSlope*(v/air((h+end)/2,300).v-1));
+  const specificEnergy=g*(end-h)*foot+(v2*v2-v1*v1)/2;
+  let dt=0,energy=0,power=0;
+  for(let pass=0;pass<2;pass++){
+   const midpointMass=mass-flow*dt/2;
+   const drag=.017*qS+.038*(midpointMass*g)**2/qS;
+   energy=midpointMass*specificEnergy;
+   power=(thrust-drag)*v;
+   dt=energy/power;
+  }
+  const layer={h,end,x,t,dt,rate:(end-h)*60/dt,flow,energy,power,v};
+  x+=Math.sqrt((v*dt)**2-((end-h)*foot)**2)/1852;t+=dt;mass-=dt*flow;return layer;
+ }
+ for(let h=start;h<top;){
+  let end=Math.min(top,(Math.floor(h/step)+1)*step);
+  if(air(h,target).rawMach<mach-1e-10 && air(end,target).rawMach>mach+1e-10){let lo=h,hi=end;for(let i=0;i<36;i++){const mid=(lo+hi)/2;if(air(mid,target).rawMach<mach)lo=mid;else hi=mid;}end=hi;}
+  const {v,rho}=air((h+end)/2,target);layers.push(advance(h,end,air(h,target).v,air(end,target).v,v,rho));h=end;
+ }
+ const toc={x,t,h:top,fuel:initial-mass},state=air(top,target),vc=mach*state.sound;
+ for(let v=state.v;v<vc;){const next=Math.min(vc,v+1);advance(top,top,v,next,(v+next)/2,state.rho);v=next;}
+ const cruise=(distance-x)*1852/vc;
+ if(!(cruise>=0&&mass>0))throw Error('当前参数无法在终点前完成爬升与加速。');
+ return {target,layers,toc,t:t+cruise,x:distance,h:top,fuel:initial-mass+.6*cruise};
+}
+const fmt=(n,d=1)=>n.toFixed(d),signed=n=>(n>0?'+':'')+fmt(n);
+const en=document.documentElement.lang==='en';
+const words=(english,chinese)=>en?english:chinese;
+const clip=(x,min,max)=>Math.max(min,Math.min(max,x));
+let camera={z:1,x:.5,y:.5}, lastRuns=[];
+function positionCamera(z,x,y){
+ const edge=.5/z;
+ camera={z,x:clip(x,edge,1-edge),y:clip(y,edge,1-edge)};
+ if(lastRuns.length)plot(...lastRuns);
+}
+function changeZoom(factor,fx=.5,fy=.5){
+ const z=clip(camera.z*factor,1,80);
+ positionCamera(z,camera.x+(fx-.5)*(1/camera.z-1/z),camera.y+(fy-.5)*(1/camera.z-1/z));
+}
+function plot(A,B){
+ lastRuns=[A,B];
+ const full=timeAxis?Math.max(A.t,B.t)/60:distance;
+ const altitudeSpan=(val('alt')-start)*1.12, half=.5/camera.z;
+ const left=full*(camera.x-half),bottom=start+altitudeSpan*(camera.y-half);
+ const span=full/camera.z,vertical=altitudeSpan/camera.z;
+ const X=v=>70+730*(v-left)/span,Y=h=>246-210*(h-bottom)/vertical;
+ const coord=p=>timeAxis?p.t/60:p.x;
+ const color=['#79dafa','#ffac6e'];
+ const text=(x,y,s,anchor='start')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="#e2edf6" font-size="14">${s}</text>`;
+ function ticks(low,width,count){
+  const rough=width/count,unit=10**Math.floor(Math.log10(rough));
+  const step=[1,2,2.5,5,10].find(k=>k*unit>=rough)*unit;
+  const values=[];for(let i=Math.ceil(low/step-1e-8);i*step<=low+width+1e-8;i++)values.push(+((i*step).toFixed(3)));
+  return values;
+ }
+ let svg='<defs><clipPath id="plotArea"><rect x="70" y="34" width="731" height="213"/></clipPath></defs>';
+ svg+=text(10,22,words('Altitude / ft','高度 / ft'));
+ for(const h of ticks(bottom,vertical,5))svg+=`<path d="M70 ${Y(h)}H800" stroke="#39516a"/>`+text(62,Y(h)+4,h.toLocaleString(),'end');
+ for(const n of ticks(left,span,7))svg+=text(X(n),270,n,'middle');
+ svg+=text(800,299,timeAxis?words('Elapsed time / min','经过时间 / min'):words('Horizontal distance / NM','水平距离 / NM'),'end');
+ svg+='<g clip-path="url(#plotArea)">';
+ const h=val('probe');
+ svg+=`<rect data-layer="${h}" x="70" width="730" y="${Y(h+100)}" height="${Y(h)-Y(h+100)}" fill="#fee598" opacity=".55"/><path d="M70 ${Y(h)}H800" stroke="#f3d37e" stroke-dasharray="3 4"/>`;
+ for(const [i,r] of [A,B].entries()){
+  const points=[...r.layers,r.toc,r].map(p=>`${X(coord(p))},${Y(p.h)}`).join(' ');
+  svg+=`<polyline points="${points}" fill="none" stroke="${color[i]}" stroke-width="3.5" ${i?'stroke-dasharray="8 5"':''}/>`;
+  const x=X(coord(r.toc)),y=Y(r.toc.h),same=A.target===B.target;
+  svg+=i?`<path d="M${x} ${y-6}l6 6 -6 6 -6 -6Z" fill="${color[i]}"/>`:`<circle cx="${x}" cy="${y}" r="7" fill="${color[i]}"/>`;
+  if(!same||i)svg+=text(x+(i?7:-7),y+(i?19:-10),same?'A = B':i?'B':'A',i?'start':'end');
+  const p=r.layers.find(l=>l.h===h);if(p)svg+=`<circle data-probe="${i}" cx="${X(coord(p))}" cy="${Y(h)}" r="${i?4:6}" stroke="${color[i]}" stroke-width="2.5" fill="#152b44"/>`;
+ }
+ svg+='</g>';el('chart').innerHTML=svg;el('scale').textContent=fmt(camera.z,1)+'×';
+}
+function focusTops(){
+ const [a,b]=lastRuns,full=timeAxis?Math.max(a.t,b.t)/60:distance;
+ const norm=r=>(timeAxis?r.toc.t/60:r.toc.x)/full;
+ const u=norm(a),v=norm(b),z=clip(.48/Math.max(.007,Math.abs(u-v)),3,65);
+ positionCamera(z,(u+v)/2,1/1.12);
+}
+function svgPoint(event){const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(el('chart').getScreenCTM().inverse());return {x:(point.x-70)/730,y:(246-point.y)/210};}
+let drag=null;
+el('chart').addEventListener('wheel',event=>{event.preventDefault();const p=svgPoint(event);changeZoom(Math.exp(-clip(event.deltaY,-180,180)*.005),clip(p.x,0,1),clip(p.y,0,1))},{passive:false});
+el('chart').onpointerdown=event=>{if(camera.z===1||event.button!==0)return;drag={...camera,p:svgPoint(event)};el('chart').setPointerCapture(event.pointerId)};
+el('chart').onpointermove=event=>{if(!drag)return;const p=svgPoint(event);positionCamera(drag.z,drag.x+(drag.p.x-p.x)/drag.z,drag.y+(drag.p.y-p.y)/drag.z)};
+el('chart').onlostpointercapture=()=>drag=null;
+el('zoomIn').onclick=()=>changeZoom(1.6);el('zoomOut').onclick=()=>changeZoom(1/1.6);
+el('fit').onclick=()=>positionCamera(1,.5,.5);el('tops').onclick=focusTops;
+
+function render(){
+ const A=calculate(val('a')),B=calculate(val('b'));
+ ['profile','compare','method'].forEach((id,i)=>el(id).hidden=i!==tab);document.querySelectorAll('[data-tab]').forEach(btn=>btn.setAttribute('aria-pressed',+btn.dataset.tab===tab));
+ el('byDist').setAttribute('aria-pressed',!timeAxis);el('byTime').setAttribute('aria-pressed',timeAxis);
+ el('probe').max=val('alt')-100;
+ const h=val('probe');
+ const layers=[A,B].map(run=>{
+  const parts=run.layers.filter(p=>p.h>=h && p.h<h+100);
+  const dt=parts.reduce((sum,p)=>sum+p.dt,0);
+  const total=key=>parts.reduce((sum,p)=>sum+p[key]*p.dt,0);
+  const energy=parts.reduce((sum,p)=>sum+p.energy,0);
+  return {h,end:h+100,dt,rate:6000/dt,v:total('v')/dt,flow:total('flow')/dt,energy,power:energy/dt};
+ });
+ for(const [i,r] of [A,B].entries()){const id=i?'B':'A';el('out'+id).textContent=r.target+' KIAS';el('key'+id).textContent=el('head'+id).textContent=`${id} · ${r.target} KIAS`;}
+ plot(A,B);el('outH').textContent=h.toLocaleString()+'–'+(h+100).toLocaleString()+' ft';
+ el('rates').innerHTML=layers.map((l,i)=>`<div><b class="v${i?'B':'A'}">${i?'B':'A'}</b>　<strong>${fmt(l.rate,0)}</strong> ft/min<small>本层 TAS ${fmt(l.v/kt,0)} kt　·　爬升耗时 ${fmt(l.dt,2)} s</small></div>`).join('');
+ el('topNote').textContent=`爬升顶点距起点：A 为 ${fmt(A.toc.x)} NM，B 为 ${fmt(B.toc.x)} NM。水平轴切换到时间后，可以直接读到顶的先后。`;
+ const group=s=>`<tr class="group"><th colspan="4">${s}</th></tr>`,row=(s,a,b)=>`<tr><td>${s}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td>${signed(b-a)}</td></tr>`;
+ el('results').innerHTML=group('首次到达巡航高度')+row('爬升时间 (s)',A.toc.t,B.toc.t)+row('爬升耗油 (kg)',A.toc.fuel,B.toc.fuel)+row('顶点距离 (NM)',A.toc.x,B.toc.x)+row('平均爬升率 (ft/min)',60*(A.h-start)/A.toc.t,60*(B.h-start)/B.toc.t)+group('共同终点 · 180 NM')+row('总时间 (s)',A.t,B.t)+row('总耗油 (kg)',A.fuel,B.fuel);
+ const timing=d=>Math.abs(d)<.05?'同时':`${d<0?'早':'晚'} ${fmt(Math.abs(d))} 秒`;
+ const leader=d=>Math.abs(d)<.05?'两组同时到达':`${d<0?'B':'A'} 提前 ${fmt(Math.abs(d))} s`;
+ el('tocLead').textContent=leader(B.toc.t-A.toc.t);
+ el('finishLead').textContent=leader(B.t-A.t);
+ el('verdict').textContent=`B 到顶比 A ${timing(B.toc.t-A.toc.t)}，到终点比 A ${timing(B.t-A.t)}。KIAS 衡量沿飞行方向的空速，爬升时间取决于垂直速度。两组各自达到设定 Mach 后会采用同一速度规则。`;
+ if(tab===1){
+  const differences=[0,0.5,1].map(slope=>calculate(B.target,100,slope).fuel-calculate(A.target,100,slope).fuel);
+  el('fuelSensitivity').textContent=`当前两档速度在 b = 0、0.5、1 三种假设下的 B − A 总耗油差分别为 ${differences.map(signed).join("、")} kg。b 表示单位推力耗油率对速度的局部敏感度。`;
+ }
+ const eligible=[A,B].filter(r=>A.t-r.t>=val('goal')).sort((p,q)=>p.fuel-q.fuel);
+ el('winner').textContent=eligible.length?`这两个候选中，${eligible[0].target} KIAS 达标且航段耗油最低。`:'当前两个候选均未达到时间要求。';
+ const l=layers[1];el('example').textContent=`以 B 组 ${fmt(l.h,0)}–${fmt(l.end,0)} ft 为例，${fmt(l.energy/1e6,2)} MJ ÷ ${fmt(l.power/1e6,2)} MW ≈ ${fmt(l.dt,2)} s。该层爬升率为 ${fmt(l.rate,0)} ft/min，耗油 ${fmt(l.dt*l.flow,2)} kg。`;
+}
+for(const btn of document.querySelectorAll('[data-tab]'))btn.onclick=()=>{tab=+btn.dataset.tab;render()};
+el('byDist').onclick=()=>{timeAxis=false;camera={z:1,x:.5,y:.5};render()};el('byTime').onclick=()=>{timeAxis=true;camera={z:1,x:.5,y:.5};render()};
+for(const node of document.querySelectorAll('input,select'))node.oninput=render;
+el('reset').onclick=()=>{for(const [id,value] of Object.entries({a:260,b:330,mass:65,alt:35000,mach:'0.78',slope:0.5,probe:20000,goal:10}))el(id).value=value;timeAxis=false;camera={z:1,x:.5,y:.5};tab=0;render()};
+el('probe').oninput=()=>{
+  if(camera.z>1){
+   const altitude=(val('probe')+50-start)/((val('alt')-start)*1.12);
+   const full=timeAxis?Math.max(...lastRuns.map(r=>r.t))/60:distance;
+   const positions=lastRuns.map(r=>r.layers.find(p=>p.h===val('probe'))).map(p=>(timeAxis?p.t/60:p.x)/full);
+   const z=Math.min(camera.z,.7/Math.max(.0001,Math.abs(positions[1]-positions[0])));
+   positionCamera(z,(positions[0]+positions[1])/2,altitude);
+  }render();};
+render();</script></html>

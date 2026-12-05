@@ -1,0 +1,156 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Climb Lab · 10,000 ft → FL350</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192f4a;font:16px/1.55 Barlow,"Microsoft YaHei",sans-serif}main{max-width:1450px;margin:auto;padding:20px clamp(14px,4vw,60px) 36px}header,.row,nav,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #bec9d5;padding-bottom:15px}h1{font-size:clamp(25px,3vw,39px);line-height:1.2;margin:0}header span,small{font-size:14px;color:#51667c}nav{justify-content:start;gap:0;margin:18px 0}button,select,input{font:inherit}button,select{cursor:pointer}button{border:1px solid #b7c5d0;background:white;color:#203a56;border-radius:4px;padding:8px 15px}button[aria-pressed=true]{background:#203a56;color:white}nav button{border-radius:0}nav button+button{border-left:0}.desk{display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px;align-items:start}.controls,.sheet{background:white;border:1px solid #c9d4df;border-radius:9px;padding:20px}.controls h2,.sheet h2{margin:0 0 7px;font-size:21px}.controls p,details p{font-size:14px;color:#4e6378}label{display:block;margin:15px 0}select{float:right;padding:2px 6px;border:1px solid #9faebe;border-radius:4px}input[type=range]{width:100%;margin:6px 0;accent-color:#1477aa}.b input{accent-color:#bd621e}.a b,.vA{color:#086d9e}.b b,.vB{color:#a24a16}output{float:right;font-variant-numeric:tabular-nums}summary{cursor:pointer}details{margin-top:15px}p{margin:7px 0 12px}.plot{background:#152b44;color:#f4f7fb;padding:20px 20px 10px;border-radius:9px}.plot button{font-size:14px;padding:5px 10px}.plot button[aria-pressed=true]{background:#cee9f8;color:#182f46}.plot button[aria-pressed=false]{background:transparent;color:#dae4ee}.plot h2{margin:0;font-size:22px}#chart{display:block;width:100%;height:auto}.legend{justify-content:start;color:#d4dfeb;font-size:14px;gap:20px}.legend b{font-size:18px}.keyA{color:#79dafa}.keyB{color:#ffac6e}.readouts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:12px}.readouts div{background:white;border-left:4px solid #1477aa;padding:9px 16px}.readouts div+div{border-color:#ca722e}.readouts strong{font-size:23px}.readouts small{display:block}.probe{display:block;margin:12px 0 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:7px;border-bottom:1px solid #d5dfe6}td:first-child,th:first-child{text-align:left}.group th{background:#e8eff5;font-weight:600}.callout{padding:10px 14px;background:#e6f3f5;border-left:3px solid #278591;margin:14px 0}.eq{display:flex;gap:18px;align-items:center;margin:14px 0;background:#eff4f7;padding:12px;flex-wrap:wrap}.eq math{font-size:1.4rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}h3{margin:15px 0 4px;font-size:17px}[hidden]{display:none!important}.method p{max-width:76ch}footer{margin-top:12px;color:#546a7d;font-size:13px}@media(max-width:850px){.desk{grid-template-columns:1fr}.controls{padding:12px 16px}.controls label{margin:7px 0}.speeds{display:flex;gap:15px}.speeds label{flex:1}.plot{padding:12px 8px}.sheet{padding:12px}td,th{padding:5px 2px;font-size:14px}}
+header a{color:#124867;font-size:15px}header h1{font-family:Barlow,"Segoe UI","Microsoft YaHei",sans-serif} .takeaway{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:#c4d4df;border-radius:8px;overflow:hidden;margin:0 0 12px}.takeaway div{background:#e5eff4;padding:11px 18px}.takeaway small,.takeaway strong{display:block}.takeaway strong{font-size:clamp(17px,2vw,25px)}.controls button{width:100%;margin-top:10px}.controls details label{display:flow-root}select{max-width:50%}.readouts small{font-variant-numeric:tabular-nums}.plot{padding-top:14px}#chart{max-height:310px}nav button:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #db9b2c;outline-offset:3px}@media(max-width:570px){.takeaway div{padding:8px}.controls .speeds{display:block}.plot .row{gap:4px}.legend{gap:8px}nav button{padding:6px 9px}.controls select{max-width:45%}}.tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid #39516a;padding-top:8px}.tools small,.tools output{color:#d4dfeb}.tools output{min-width:40px;text-align:center}.tools small{margin-left:auto}.tools button{background:#e5f1f6}#chart{touch-action:none}.probe{padding:10px 12px;background:#fff9e7;border-left:3px solid #b78a24}.probe output{font-weight:bold}.probe small{clear:both}</style><main><header><h1>Climb Lab</h1><span>Synthetic climb · 10,000 ft start · 180 NM finish</span><a id="language" href="爬升建模演示.html" lang="zh-CN">中文版</a></header><nav aria-label="Experiment views"><button data-tab="0">Flight profile</button><button data-tab="1">Fuel and time</button><button data-tab="2">Method and equations</button></nav><div class="desk"><aside class="controls"><h2>Choose two speeds</h2><p>Move the B slider and watch where the line levels off. Switch axes to read distance or time to the top.</p><div class="speeds"><label class="a"><b>A · Reference</b><output id="outA"></output><input id="a" type="range" min="250" max="340" step="5" value="260" aria-label="A target indicated airspeed"></label><label class="b"><b>B · Comparison</b><output id="outB"></output><input id="b" type="range" min="250" max="340" step="5" value="330" aria-label="B target indicated airspeed"></label></div><details><summary>Shared conditions</summary><label>Starting mass (t)<select id="mass"><option>60</option><option selected>65</option><option>70</option></select></label><label>Cruise altitude (ft)<select id="alt"><option>31000</option><option>33000</option><option selected>35000</option></select></label><label>Target Mach<select id="mach"><option>0.76</option><option selected>0.78</option><option>0.80</option></select></label><label>Fuel sensitivity b<select id="slope"><option value="0">0.00</option><option value="0.05">0.05</option><option value="0.1">0.10</option><option value="0.15">0.15</option><option value="0.2">0.20</option><option value="0.25">0.25</option><option value="0.3">0.30</option><option value="0.35">0.35</option><option value="0.4">0.40</option><option value="0.45">0.45</option><option value="0.5" selected>0.50</option><option value="0.55">0.55</option><option value="0.6">0.60</option><option value="0.65">0.65</option><option value="0.7">0.70</option><option value="0.75">0.75</option><option value="0.8">0.80</option><option value="0.85">0.85</option><option value="0.9">0.90</option><option value="0.95">0.95</option><option value="1">1.00</option></select></label><p>Both runs start at 10,000 ft and 250 KIAS. Each accelerates over the next 2,000 ft. The finish is 180 NM from the start. Both use still air, a standard atmosphere and the same starting mass.</p></details><button id="reset">Reset example</button></aside><div>
+<section id="profile"><div class="takeaway"><div><small>First reaching cruise altitude</small><strong id="tocLead"></strong></div><div><small>At the common finish</small><strong id="finishLead"></strong></div></div><div class="plot"><div class="row"><h2>Where does the climb end?</h2><div><button id="byDist">Distance</button> <button id="byTime">Time</button></div></div><div class="legend"><span><b class="keyA">━</b> <span id="keyA"></span></span><span><b class="keyB">┄</b> <span id="keyB"></span></span><span>Circle and diamond mark the top of climb</span></div><svg id="chart" viewBox="0 0 850 310" role="img" aria-label="Altitude against distance or time for both runs"></svg><div class="tools"><button id="tops">Focus on both tops</button><button id="zoomOut" aria-label="Zoom out">−</button><output id="scale"></output><button id="zoomIn" aria-label="Zoom in">＋</button><button id="fit">Full flight</button><small>Scroll to zoom · Drag to pan</small></div></div><label class="probe">Inspect a 100 ft layer <output id="outH"></output><small style="display:block">Move the gold guide to read both climb rates. This slider selects the layer you inspect.</small><input type="range" id="probe" min="10000" max="34900" step="100" value="20000"></label><div class="readouts" id="rates"></div><p id="topNote" class="callout"></p></section>
+<section id="compare" class="sheet" hidden><h2>Two ways to finish</h2><p>First compare the runs at cruise altitude, then at 180 NM. Differences are B minus A.</p><table><thead><tr><th>Measure</th><th id="headA"></th><th id="headB"></th><th>B − A</th></tr></thead><tbody id="results"></tbody></table><details><summary>Fuel sensitivity and published comparison</summary><p id="fuelSensitivity"></p><p>The 65 t, 180 NM teaching case at FL350 and M0.78 predicts 20.3 s saved and 9.6 kg additional fuel at 320 versus 300 KIAS (b = 0.5). Airbus reports 24 s and 30 kg for the earlier A318/A319/A320 family. The table gives a fixed-distance comparison. Aircraft and test conditions differ. <a href="https://ansperformance.eu/library/airbus-fuel-economy.pdf#page=36">Airbus §5.2.4</a></p></details><p id="verdict" class="callout"></p><details><summary>Which speed meets the goal?</summary><label>Required time saving vs A (s)<select id="goal"><option>0</option><option selected>10</option><option>20</option><option>40</option><option>60</option></select></label><p id="winner"></p></details></section>
+<section id="method" class="sheet method" hidden><h2>From one layer to the whole flight</h2><p>Divide the climb into 100 ft layers and split a layer at the Mach crossover. Treat indicated airspeed as calibrated airspeed and convert it to true airspeed in a standard atmosphere. The calculation uses SI units.</p><div class="eq"><math><mrow><mi>Δt</mi><mo>=</mo><mfrac><mrow><mi>m</mi><mo>[</mo><mi>g</mi><mi>Δh</mi><mo>+</mo><mo>(</mo><msubsup><mi>V</mi><mn>2</mn><mn>2</mn></msubsup><mo>−</mo><msubsup><mi>V</mi><mn>1</mn><mn>2</mn></msubsup><mo>)</mo><mo>/</mo><mn>2</mn><mo>]</mo></mrow><mrow><mo>(</mo><mi>T</mi><mo>−</mo><mi>D</mi><mo>)</mo><mover><mi>V</mi><mo>¯</mo></mover></mrow></mfrac></mrow></math><span>Energy for climbing and accelerating ÷ excess power</span></div><p>m is the estimated midpoint mass, T is total thrust and D is drag. V₁ and V₂ are the true airspeeds at the layer boundaries. Divide height gained by elapsed time for climb rate. Multiply total fuel flow by time for fuel burn.</p><div class="eq"><math><mi>R</mi><mo>=</mo><mfrac><mi>Δh</mi><mi>Δt</mi></mfrac><mspace width="1em"/><mi>ΔF</mi><mo>=</mo><mi>f</mi><mi>Δt</mi></math></div><p id="example" class="callout"></p><p>Subtract fuel burned after each layer. If a run tops out below cruise Mach, integrate its level acceleration in time, fuel and distance. Cover the remaining distance at cruise speed and add the cruise fuel.</p><details><summary>LaTeX and engine assumptions</summary><pre>\Delta t=\frac{m[g\Delta h+(V_2^2-V_1^2)/2]}{(T-D)\bar V}
+R=\frac{\Delta h}{\Delta t},\quad \Delta F=f\Delta t
+q=\rho V^2/2,\quad D=qSC_{D0}+k(mg)^2/(qS)</pre><p>S = 124 m², Cᴅ₀ = 0.017 and k = 0.038. Assumed thrust T=140,000(ρ/1.225)<sup>0.8</sup> N. Total fuel flow f=0.000016T[1+b(V/V₃₀₀−1)] kg/s. V₃₀₀ is the true airspeed of the 300 KIAS schedule at the same altitude. Level acceleration uses the local thrust model. Cruise flow is fixed at 0.60 kg/s. The model neglects turns, wave drag and the level-off transient.</p></details><details><summary>Alternative methods and validation</summary><p><b>Measured climb layers.</b> Measure average climb rate R, total fuel flow f and groundspeed by speed and altitude band. Estimate time with Δh/R and fuel with fΔt. Test on independent flights.</p><p><b>Estimate fuel with OpenAP.</b> Supply mass, true airspeed, altitude, vertical speed and acceleration. Compare the predicted fuel differences from both engine models. On independent flights, record time and fuel remaining at the start and finish.</p><p>The derivation follows the EUROCONTROL BADA total-energy equation. For the alternative fuel model see Sun et al. (2020), doi:10.3390/aerospace7080104.</p></details></section></div></div><footer>Teaching prediction · Thrust and fuel flow use assumed parameters pending calibration against paired ToLiss flights.</footer></main><script>
+const distance=180, start=10000, foot=0.3048, kt=1852/3600, g=9.80665;
+const el=id=>document.getElementById(id);
+const val=id=>Number(el(id).value);
+let tab=0,timeAxis=false;
+function air(h,target){
+ const temp=288.15-.0065*h*foot,delta=(temp/288.15)**(g/(287.05*.0065));
+ const cas=250+(target-250)*Math.min(1,(h-start)/2000);
+ const impact=(1+(cas*kt/340.294)**2/5)**3.5-1;
+ const rawMach=Math.sqrt(5*((1+impact/delta)**(2/7)-1));
+ const sound=Math.sqrt(1.4*287.05*temp);
+ return {v:Math.min(val('mach'),rawMach)*sound,rho:101325*delta/(287.05*temp),rawMach,sound};
+}
+function calculate(target,step=100,fuelSlope=val('slope')){
+ const initial=val('mass')*1000,top=val('alt'),mach=val('mach');let mass=initial,t=0,x=0;const layers=[];
+ function advance(h,end,v1,v2,v,rho){
+  const qS=.5*rho*v*v*124, thrust=140000*(rho/1.225)**.8;
+  const flow=.000016*thrust*(1+fuelSlope*(v/air((h+end)/2,300).v-1));
+  const specificEnergy=g*(end-h)*foot+(v2*v2-v1*v1)/2;
+  let dt=0,energy=0,power=0;
+  for(let pass=0;pass<2;pass++){
+   const midpointMass=mass-flow*dt/2;
+   const drag=.017*qS+.038*(midpointMass*g)**2/qS;
+   energy=midpointMass*specificEnergy;
+   power=(thrust-drag)*v;
+   dt=energy/power;
+  }
+  const layer={h,end,x,t,dt,rate:(end-h)*60/dt,flow,energy,power,v};
+  x+=Math.sqrt((v*dt)**2-((end-h)*foot)**2)/1852;t+=dt;mass-=dt*flow;return layer;
+ }
+ for(let h=start;h<top;){
+  let end=Math.min(top,(Math.floor(h/step)+1)*step);
+  if(air(h,target).rawMach<mach-1e-10 && air(end,target).rawMach>mach+1e-10){let lo=h,hi=end;for(let i=0;i<36;i++){const mid=(lo+hi)/2;if(air(mid,target).rawMach<mach)lo=mid;else hi=mid;}end=hi;}
+  const {v,rho}=air((h+end)/2,target);layers.push(advance(h,end,air(h,target).v,air(end,target).v,v,rho));h=end;
+ }
+ const toc={x,t,h:top,fuel:initial-mass},state=air(top,target),vc=mach*state.sound;
+ for(let v=state.v;v<vc;){const next=Math.min(vc,v+1);advance(top,top,v,next,(v+next)/2,state.rho);v=next;}
+ const cruise=(distance-x)*1852/vc;
+ if(!(cruise>=0&&mass>0))throw Error('This run cannot complete its climb and acceleration before the finish.');
+ return {target,layers,toc,t:t+cruise,x:distance,h:top,fuel:initial-mass+.6*cruise};
+}
+const fmt=(n,d=1)=>n.toFixed(d),signed=n=>(n>0?'+':'')+fmt(n);
+const en=document.documentElement.lang==='en';
+const words=(english,chinese)=>en?english:chinese;
+const clip=(x,min,max)=>Math.max(min,Math.min(max,x));
+let camera={z:1,x:.5,y:.5}, lastRuns=[];
+function positionCamera(z,x,y){
+ const edge=.5/z;
+ camera={z,x:clip(x,edge,1-edge),y:clip(y,edge,1-edge)};
+ if(lastRuns.length)plot(...lastRuns);
+}
+function changeZoom(factor,fx=.5,fy=.5){
+ const z=clip(camera.z*factor,1,80);
+ positionCamera(z,camera.x+(fx-.5)*(1/camera.z-1/z),camera.y+(fy-.5)*(1/camera.z-1/z));
+}
+function plot(A,B){
+ lastRuns=[A,B];
+ const full=timeAxis?Math.max(A.t,B.t)/60:distance;
+ const altitudeSpan=(val('alt')-start)*1.12, half=.5/camera.z;
+ const left=full*(camera.x-half),bottom=start+altitudeSpan*(camera.y-half);
+ const span=full/camera.z,vertical=altitudeSpan/camera.z;
+ const X=v=>70+730*(v-left)/span,Y=h=>246-210*(h-bottom)/vertical;
+ const coord=p=>timeAxis?p.t/60:p.x;
+ const color=['#79dafa','#ffac6e'];
+ const text=(x,y,s,anchor='start')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="#e2edf6" font-size="14">${s}</text>`;
+ function ticks(low,width,count){
+  const rough=width/count,unit=10**Math.floor(Math.log10(rough));
+  const step=[1,2,2.5,5,10].find(k=>k*unit>=rough)*unit;
+  const values=[];for(let i=Math.ceil(low/step-1e-8);i*step<=low+width+1e-8;i++)values.push(+((i*step).toFixed(3)));
+  return values;
+ }
+ let svg='<defs><clipPath id="plotArea"><rect x="70" y="34" width="731" height="213"/></clipPath></defs>';
+ svg+=text(10,22,words('Altitude / ft','高度 / ft'));
+ for(const h of ticks(bottom,vertical,5))svg+=`<path d="M70 ${Y(h)}H800" stroke="#39516a"/>`+text(62,Y(h)+4,h.toLocaleString(),'end');
+ for(const n of ticks(left,span,7))svg+=text(X(n),270,n,'middle');
+ svg+=text(800,299,timeAxis?words('Elapsed time / min','经过时间 / min'):words('Horizontal distance / NM','水平距离 / NM'),'end');
+ svg+='<g clip-path="url(#plotArea)">';
+ const h=val('probe');
+ svg+=`<rect data-layer="${h}" x="70" width="730" y="${Y(h+100)}" height="${Y(h)-Y(h+100)}" fill="#fee598" opacity=".55"/><path d="M70 ${Y(h)}H800" stroke="#f3d37e" stroke-dasharray="3 4"/>`;
+ for(const [i,r] of [A,B].entries()){
+  const points=[...r.layers,r.toc,r].map(p=>`${X(coord(p))},${Y(p.h)}`).join(' ');
+  svg+=`<polyline points="${points}" fill="none" stroke="${color[i]}" stroke-width="3.5" ${i?'stroke-dasharray="8 5"':''}/>`;
+  const x=X(coord(r.toc)),y=Y(r.toc.h),same=A.target===B.target;
+  svg+=i?`<path d="M${x} ${y-6}l6 6 -6 6 -6 -6Z" fill="${color[i]}"/>`:`<circle cx="${x}" cy="${y}" r="7" fill="${color[i]}"/>`;
+  if(!same||i)svg+=text(x+(i?7:-7),y+(i?19:-10),same?'A = B':i?'B':'A',i?'start':'end');
+  const p=r.layers.find(l=>l.h===h);if(p)svg+=`<circle data-probe="${i}" cx="${X(coord(p))}" cy="${Y(h)}" r="${i?4:6}" stroke="${color[i]}" stroke-width="2.5" fill="#152b44"/>`;
+ }
+ svg+='</g>';el('chart').innerHTML=svg;el('scale').textContent=fmt(camera.z,1)+'×';
+}
+function focusTops(){
+ const [a,b]=lastRuns,full=timeAxis?Math.max(a.t,b.t)/60:distance;
+ const norm=r=>(timeAxis?r.toc.t/60:r.toc.x)/full;
+ const u=norm(a),v=norm(b),z=clip(.48/Math.max(.007,Math.abs(u-v)),3,65);
+ positionCamera(z,(u+v)/2,1/1.12);
+}
+function svgPoint(event){const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(el('chart').getScreenCTM().inverse());return {x:(point.x-70)/730,y:(246-point.y)/210};}
+let drag=null;
+el('chart').addEventListener('wheel',event=>{event.preventDefault();const p=svgPoint(event);changeZoom(Math.exp(-clip(event.deltaY,-180,180)*.005),clip(p.x,0,1),clip(p.y,0,1))},{passive:false});
+el('chart').onpointerdown=event=>{if(camera.z===1||event.button!==0)return;drag={...camera,p:svgPoint(event)};el('chart').setPointerCapture(event.pointerId)};
+el('chart').onpointermove=event=>{if(!drag)return;const p=svgPoint(event);positionCamera(drag.z,drag.x+(drag.p.x-p.x)/drag.z,drag.y+(drag.p.y-p.y)/drag.z)};
+el('chart').onlostpointercapture=()=>drag=null;
+el('zoomIn').onclick=()=>changeZoom(1.6);el('zoomOut').onclick=()=>changeZoom(1/1.6);
+el('fit').onclick=()=>positionCamera(1,.5,.5);el('tops').onclick=focusTops;
+
+function render(){
+ const A=calculate(val('a')),B=calculate(val('b'));
+ ['profile','compare','method'].forEach((id,i)=>el(id).hidden=i!==tab);document.querySelectorAll('[data-tab]').forEach(btn=>btn.setAttribute('aria-pressed',+btn.dataset.tab===tab));
+ el('byDist').setAttribute('aria-pressed',!timeAxis);el('byTime').setAttribute('aria-pressed',timeAxis);
+ el('probe').max=val('alt')-100;
+ const h=val('probe');
+ const layers=[A,B].map(run=>{
+  const parts=run.layers.filter(p=>p.h>=h && p.h<h+100);
+  const dt=parts.reduce((sum,p)=>sum+p.dt,0);
+  const total=key=>parts.reduce((sum,p)=>sum+p[key]*p.dt,0);
+  const energy=parts.reduce((sum,p)=>sum+p.energy,0);
+  return {h,end:h+100,dt,rate:6000/dt,v:total('v')/dt,flow:total('flow')/dt,energy,power:energy/dt};
+ });
+ for(const [i,r] of [A,B].entries()){const id=i?'B':'A';el('out'+id).textContent=r.target+' KIAS';el('key'+id).textContent=el('head'+id).textContent=`${id} · ${r.target} KIAS`;}
+ plot(A,B);el('outH').textContent=h.toLocaleString()+'–'+(h+100).toLocaleString()+' ft';
+ el('rates').innerHTML=layers.map((l,i)=>`<div><b class="v${i?'B':'A'}">${i?'B':'A'}</b>　<strong>${fmt(l.rate,0)}</strong> ft/min<small>Layer TAS ${fmt(l.v/kt,0)} kt　·　Layer time ${fmt(l.dt,2)} s</small></div>`).join('');
+ el('topNote').textContent=`A reaches cruise altitude after ${fmt(A.toc.x)} NM and B after ${fmt(B.toc.x)} NM. Switch to Time to see which arrives there first.`;
+ const group=s=>`<tr class="group"><th colspan="4">${s}</th></tr>`,row=(s,a,b)=>`<tr><td>${s}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td>${signed(b-a)}</td></tr>`;
+ el('results').innerHTML=group('First reaching cruise altitude')+row('Climb time (s)',A.toc.t,B.toc.t)+row('Climb fuel (kg)',A.toc.fuel,B.toc.fuel)+row('Distance to top (NM)',A.toc.x,B.toc.x)+row('Mean climb rate (ft/min)',60*(A.h-start)/A.toc.t,60*(B.h-start)/B.toc.t)+group('Common finish · 180 NM')+row('Total time (s)',A.t,B.t)+row('Total fuel (kg)',A.fuel,B.fuel);
+ const timing=d=>Math.abs(d)<.05?"at the same time as A":`${fmt(Math.abs(d))} s ${d<0?"before":"after"} A`;
+ const leader=d=>Math.abs(d)<.05?'Both arrive together':`${d<0?'B':'A'} arrives ${fmt(Math.abs(d))} s earlier`;
+ el('tocLead').textContent=leader(B.toc.t-A.toc.t);
+ el('finishLead').textContent=leader(B.t-A.t);
+ el('verdict').textContent=`B reaches cruise altitude ${timing(B.toc.t-A.toc.t)} and reaches the finish ${timing(B.t-A.t)}. Indicated airspeed describes motion along the flight path. Vertical speed determines time to climb.`;
+ if(tab===1){
+  const differences=[0,0.5,1].map(slope=>calculate(B.target,100,slope).fuel-calculate(A.target,100,slope).fuel);
+  el('fuelSensitivity').textContent=`For the current speeds, the B − A fuel differences at b = 0, 0.5 and 1 are ${differences.map(signed).join(", ")} kg, respectively. These are three assumed engine responses.`;
+ }
+ const eligible=[A,B].filter(r=>A.t-r.t>=val('goal')).sort((p,q)=>p.fuel-q.fuel);
+ el('winner').textContent=eligible.length?`Among these two speeds, ${eligible[0].target} KIAS meets the time goal with the lowest fuel burn.`:"Neither speed meets the time requirement.";
+ const l=layers[1];el('example').textContent=`Run B, ${fmt(l.h,0)}–${fmt(l.end,0)} ft. Energy ${fmt(l.energy/1e6,2)} MJ ÷ power ${fmt(l.power/1e6,2)} MW ≈ ${fmt(l.dt,2)} s. Climb rate is ${fmt(l.rate,0)} ft/min and layer fuel burn is ${fmt(l.dt*l.flow,2)} kg.`;
+}
+for(const btn of document.querySelectorAll('[data-tab]'))btn.onclick=()=>{tab=+btn.dataset.tab;render()};
+el('byDist').onclick=()=>{timeAxis=false;camera={z:1,x:.5,y:.5};render()};el('byTime').onclick=()=>{timeAxis=true;camera={z:1,x:.5,y:.5};render()};
+for(const node of document.querySelectorAll('input,select'))node.oninput=render;
+el('reset').onclick=()=>{for(const [id,value] of Object.entries({a:260,b:330,mass:65,alt:35000,mach:'0.78',slope:0.5,probe:20000,goal:10}))el(id).value=value;timeAxis=false;camera={z:1,x:.5,y:.5};tab=0;render()};
+el('probe').oninput=()=>{
+  if(camera.z>1){
+   const altitude=(val('probe')+50-start)/((val('alt')-start)*1.12);
+   const full=timeAxis?Math.max(...lastRuns.map(r=>r.t))/60:distance;
+   const positions=lastRuns.map(r=>r.layers.find(p=>p.h===val('probe'))).map(p=>(timeAxis?p.t/60:p.x)/full);
+   const z=Math.min(camera.z,.7/Math.max(.0001,Math.abs(positions[1]-positions[0])));
+   positionCamera(z,(positions[0]+positions[1])/2,altitude);
+  }render();};
+render();</script></html>

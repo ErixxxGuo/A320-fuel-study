@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { XPlane } from './xplane.mjs';
-import { csv, defaultRecordingFields, metricColumns, metricRow, metrics, normalizeExperiment, rawColumns, rawRow, recordingFields, recordingReadiness, sampleFlags } from './experiment.mjs';
+import { csv, defaultRecordingFields, gatePosition, metricColumns, metricRow, normalizeExperiment, rawRow, recordingFields, recordingReadiness, routeGates, sampleFlags, selectedRawColumns } from './experiment.mjs';
+import { observe } from './segment.mjs';
 
 function port(name, fallback) {
   const value = Number(process.env[name] ?? fallback);
@@ -24,6 +25,7 @@ mkdirSync(journalDir, { recursive: true });
 const journal = id => join(journalDir, `${id}.jsonl`);
 const idPattern = /^(\d{8}T\d{9}Z-[a-f0-9-]{36})\.jsonl$/;
 let active = null;
+const recoveryWarnings = [];
 let lastRun = recoverLatest();
 let latest = null;
 let latestAt = 0;
@@ -41,65 +43,99 @@ function normalizeFields(value) {
 }
 
 function readJournal(id) {
-  const lines = readFileSync(journal(id), 'utf8').split('\n');
-  lines.pop(); // An interrupted write may leave an incomplete last line.
-  return lines.map(line => JSON.parse(line));
+  const text = readFileSync(journal(id), 'utf8');
+  const lastLine = text.lastIndexOf('\n');
+  const rows = lastLine < 0 ? [] : text.slice(0, lastLine).split('\n').map(line => JSON.parse(line));
+  const [meta, ...entries] = rows;
+  if (!meta || meta.id !== id || typeof meta.label !== 'string' || !Number.isFinite(Date.parse(meta.started))) {
+    throw new Error('日志头损坏或未写完');
+  }
+  const final = entries.at(-1);
+  const hasFooter = typeof final?.phase === 'string';
+  const points = hasFooter ? entries.slice(0, -1) : entries;
+  if (points.some(entry => !entry?.raw || typeof entry.raw !== 'object' || typeof entry.raw.timestamp !== 'string') ||
+      (hasFooter && (!['stopped', 'interrupted', 'completed', 'invalid', 'cancelled'].includes(final.phase) ||
+      !Number.isFinite(Date.parse(final.ended))))) throw new Error('日志内容格式无效');
+  if (final?.phase === 'completed' && (meta.record_version !== 2 || points.length < 2 || final.result?.invalid_run !== false ||
+      !['dt', 'tank', 'flow', 'distance', 'geo_distance', 'start_sim_time', 'end_sim_time', 'start_fuel_kg', 'end_fuel_kg']
+        .every(key => Number.isFinite(final.result?.[key])))) throw new Error('完成记录缺少有效航段指标');
+  return { meta, points, final: hasFooter ? final : null, hasTail: lastLine !== text.length - 1 };
 }
 
 function recoverLatest() {
   for (const name of readdirSync(journalDir).sort().reverse()) {
     const match = idPattern.exec(name);
     if (!match) continue;
-    const [meta, ...entries] = readJournal(match[1]);
-    if (!meta) continue;
-    const end = entries.at(-1);
-    return {
-      ...meta, phase: end?.phase ?? 'interrupted', ended: end?.ended ?? end?.raw?.timestamp ?? meta.started,
-      rows: entries.filter(entry => entry.raw).length,
-      metrics: entries.findLast(entry => entry.metrics)?.metrics ?? null,
-    };
+    try {
+      const { meta, points, final, hasTail } = readJournal(match[1]);
+      if (hasTail) recoveryWarnings.push(`${name}：已忽略未写完的尾行`);
+      return {
+        ...meta, phase: final?.phase ?? 'interrupted', ended: final?.ended ?? points.at(-1)?.raw.timestamp ?? meta.started,
+        rows: points.length, metrics: final?.phase === 'completed' ? final.result : null,
+        terminalFlags: final?.result?.flags ?? [],
+      };
+    } catch (error) {
+      const warning = `${name}：已跳过无法恢复的日志（${error.message}）`;
+      recoveryWarnings.push(warning);
+      console.warn(warning);
+    }
   }
   return null;
 }
 
 function publicRun(run) {
   if (!run) return null;
-  const { id, label, phase, started, ended, rows, metrics, selectedFields, experiment } = run;
-  return { id, label, phase, started, ended, rows, metrics, selectedFields, experiment };
+  const { id, label, phase, started, ended, rows, metrics, selectedFields, experiment, record_version, terminalFlags } = run;
+  return { id, label, phase, started, ended, rows, metrics, selectedFields, experiment, record_version, terminalFlags };
 }
 
 function start(label, selectedFields, experiment) {
   const started = new Date().toISOString();
   const id = `${started.replace(/[-:.]/g, '')}-${randomUUID()}`;
-  const meta = { id, label, started, selectedFields, experiment };
+  const meta = { id, label, started, selectedFields, experiment, record_version: 2 };
   writeFileSync(journal(id), JSON.stringify(meta) + '\n', { flag: 'wx' });
   recordingError = null;
-  active = { ...meta, phase: 'recording', startedAt: performance.now(), previous: null, lastObserved: null, rows: 0, metrics: null };
+  active = { ...meta, phase: 'armed', gates: routeGates(experiment), previous: null, rows: 0, metrics: null };
 }
 
-function end(phase = 'stopped') {
-  if (!active) return;
-  const ended = new Date().toISOString();
-  lastRun = { ...publicRun(active), phase, ended };
-  const { id } = active;
-  active = null;
+function commitObservation(entries, phase = null, result = null) {
+  const run = active;
+  const ended = phase ? new Date().toISOString() : null;
+  const records = entries.map(([sample, role]) => ({
+    raw: rawRow(sample, run.label, [...new Set([
+      ...sampleFlags(sample), ...(role === 'rejected' ? (result?.flags ?? []) : []),
+    ])], run.experiment, role),
+  }));
+  if (phase) records.push({ phase, ended, result });
   try {
-    appendFileSync(journal(id), JSON.stringify({ phase, ended }) + '\n');
+    appendFileSync(journal(run.id), records.map(record => JSON.stringify(record) + '\n').join(''));
+    run.rows += entries.length;
+    if (phase) {
+      lastRun = { ...publicRun(run), phase, ended, metrics: phase === 'completed' ? result : null, terminalFlags: result?.flags ?? [] };
+      active = null;
+    }
   } catch (error) {
-    lastRun.phase = 'interrupted';
+    lastRun = { ...publicRun(run), phase: 'interrupted', ended: new Date().toISOString() };
+    active = null;
     recordingError = `无法写入记录文件 (${error.code ?? '写入失败'})`;
+    console.error(error);
   }
+}
+
+function end(phase = 'cancelled') {
+  if (active) commitObservation([], phase);
 }
 
 async function collect() {
   const captureStarted = performance.now();
-  const sample = await sim.capture();
+  const run = active;
+  const sample = await sim.capture({ coherent: true });
   const { raw, diagnostics, version, xplaneVersion, aircraft, transport, error, timestamp } = sample;
   latestAt = sample.monotonic;
   latest = {
     raw, diagnostics, version, xplaneVersion, aircraft, transport, error, timestamp,
     altitude_ft: sample.altitude_ft, groundspeed_kt: sample.groundspeed_kt, total_fuel_flow_kg_h: sample.total_fuel_flow_kg_h,
-    flags: sampleFlags(sample), recording: recordingReadiness(sample),
+    flags: sampleFlags(sample), recording: recordingReadiness(sample), coherence: sample.coherence,
   };
   history.push({ timestamp, altitude_ft: sample.altitude_ft, ias_kt: sample.raw.ias_kt,
     true_airspeed_kt: sample.trueAirspeedKt, mach: sample.raw.mach,
@@ -108,22 +144,9 @@ async function collect() {
     outside_air_temp_c: sample.raw.outside_air_temp_c, wind_speed_kt: sample.raw.wind_speed_kt,
     wind_direction_deg: sample.raw.wind_direction_deg });
   if (history.length > 120) history.shift();
-  if (active && captureStarted >= active.startedAt) {
-    const calculations = metrics(active.previous, sample, active.metrics, active.lastObserved);
-    const entry = {
-      raw: rawRow(sample, active.label, calculations.flags, active.selectedFields, active.experiment),
-      metrics: calculations,
-    };
-    try {
-      appendFileSync(journal(active.id), JSON.stringify(entry) + '\n');
-      active.previous = sample;
-      if (sample.transport && sample.raw.sim_time !== null) active.lastObserved = sample;
-      active.metrics = calculations;
-      active.rows++;
-    } catch (failure) {
-      end('interrupted');
-      recordingError = `无法写入记录文件 (${failure.code ?? '写入失败'})`;
-    }
+  if (run && active === run) {
+    const observation = observe(run, sample);
+    if (observation) commitObservation(observation.entries, observation.terminal, observation.result);
   }
   setTimeout(collect, Math.max(25, 1000 - (performance.now() - captureStarted)));
 }
@@ -149,15 +172,20 @@ const server = createServer(async (req, res) => {
       });
     }
     if (req.method === 'GET' && url === '/api/state') {
-      return send(res, 200, { latest, history, run: publicRun(active ?? lastRun), recordingError, simPort });
+      return send(res, 200, { latest, history, run: publicRun(active ?? lastRun), recordingError, recoveryWarnings, simPort });
     }
-    const download = /^\/api\/recordings\/(\d{8}T\d{9}Z-[a-f0-9-]{36})\/(raw|metrics)\.csv$/.exec(url);
+    const download = /^\/api\/recordings\/(\d{8}T\d{9}Z-[a-f0-9-]{36})\/(raw\.csv|metrics\.csv|full\.jsonl)$/.exec(url);
     if (req.method === 'GET' && download && download[1] !== active?.id) {
       const [, id, variant] = download;
-      const entries = readJournal(id).filter(entry => entry.raw);
-      const content = variant === 'raw' ? csv(rawColumns, entries.map(entry => entry.raw))
-        : csv(metricColumns, entries.map(entry => metricRow(entry.raw.timestamp, entry.metrics, entry.raw)));
-      return send(res, 200, content, 'text/csv', { 'Content-Disposition': `attachment; filename="EPQ-${id}-${variant}.csv"` });
+      const headers = { 'Content-Disposition': `attachment; filename="EPQ-${id}-${variant}"` };
+      if (variant === 'full.jsonl') return send(res, 200, readFileSync(journal(id)), 'application/x-ndjson', headers);
+      const { meta, points, final } = readJournal(id);
+      const phase = final?.phase ?? 'interrupted';
+      const content = variant === 'raw.csv' ? csv(selectedRawColumns(meta.selectedFields), points.map(entry => entry.raw))
+        : csv(metricColumns, [Object.assign(metricRow(points.at(-1)?.raw.timestamp ?? meta.started,
+          phase === 'completed' ? final.result : { invalid_run: true, flags: final?.result?.flags },
+          { ...meta.experiment, recording_label: meta.label }), { run_phase: phase, record_version: meta.record_version ?? 1 })]);
+      return send(res, 200, content, 'text/csv', headers);
     }
     if (req.method === 'POST' && ['/api/start', '/api/stop'].includes(url)) {
       if (req.headers.origin !== `http://${req.headers.host}` || !req.headers['content-type']?.startsWith('application/json')) {
@@ -185,6 +213,9 @@ const server = createServer(async (req, res) => {
         }
         let experiment;
         try { experiment = normalizeExperiment(body?.experiment); } catch (error) { return send(res, 400, { error: error.message }); }
+        if (gatePosition(routeGates(experiment).start, latest.raw).along >= 0) {
+          return send(res, 409, { error: '待命时须在起点门上游' });
+        }
         start(label.trim(), selectedFields, experiment);
       } else {
         end();

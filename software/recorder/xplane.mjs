@@ -75,6 +75,9 @@ function snapshot(values, meta) {
   };
 }
 
+export const maxCaptureWindowMs = 300;
+export const maxCaptureSimSeconds = 0.25;
+
 export class XPlane {
   version = null;
   xplaneVersion = null;
@@ -213,11 +216,12 @@ export class XPlane {
     socket.addEventListener('close', disconnect);
   }
 
-  async capture() {
+  async capture({ coherent = false } = {}) {
     try {
       if (performance.now() >= this.rediscoverAt) await this.discover();
       const entries = Object.entries(this.bindings).filter(([key, binding]) => binding.type === refs[key][1]);
       if (!entries.length) throw new Error('没有可用的 DataRef 类型');
+      if (coherent) return await this.captureBounded(entries);
       if (!this.ws && performance.now() >= this.wsRetry) this.connectSocket(entries);
       if (this.wsReady && performance.now() - this.lastMessage > 2500) {
         this.closeSocket();
@@ -246,12 +250,38 @@ export class XPlane {
     }
   }
 
-  sample(values, transport, error = null) {
+  // Read the current values afresh, bounded by two reads of the same flight clock.
+  async captureBounded(entries) {
+    const path = id => `/api/${this.version}/datarefs/${id}/value`;
+    const clock = entries.find(([key]) => key === 'sim_time')?.[1];
+    if (!clock) return this.sample({}, null, '没有可用的飞行时钟');
+    const started = performance.now();
+    const startedUtc = Date.now();
+    const before = (await this.get(path(clock.id)))?.data;
+    const results = await Promise.allSettled(entries.filter(([key]) => key !== 'sim_time').map(async ([key, { id }]) =>
+      [key, (await this.get(path(id)))?.data]));
+    if (results.some(result => result.status === 'rejected' && result.reason.status === 404)) {
+      this.rediscoverAt = 0;
+      return this.sample({}, null, 'DataRef ID 已失效，正在重新绑定');
+    }
+    const after = (await this.get(path(clock.id)))?.data;
+    const windowMs = performance.now() - started;
+    const ok = Number.isFinite(before) && Number.isFinite(after) && before >= 0 && after >= before &&
+      after - before <= maxCaptureSimSeconds && windowMs <= maxCaptureWindowMs;
+    const values = Object.fromEntries(results.filter(result => result.status === 'fulfilled').map(result => result.value));
+    values.sim_time = ok ? (before + after) / 2 : null;
+    return this.sample(values, 'REST', null, {
+      ok, windowMs, simTimeBefore: Number.isFinite(before) ? before : null, simTimeAfter: Number.isFinite(after) ? after : null,
+    }, { timestamp: new Date(startedUtc + windowMs / 2).toISOString(), monotonic: started + windowMs / 2 });
+  }
+
+  sample(values, transport, error = null, coherence = null, timing = null) {
     if (transport !== this.transport) this.generation++;
     this.transport = transport;
-    return snapshot(values, {
+    const row = snapshot(values, {
       bindings: this.bindings, version: this.version, xplaneVersion: this.xplaneVersion, generation: this.generation,
-      changes: this.changes, transport, error,
+      changes: this.changes, transport, error, coherence,
     });
+    return timing ? { ...row, ...timing } : row;
   }
 }

@@ -1,8 +1,7 @@
 // Experiment calculations, data quality rules and CSV schemas.
 export const flowScale = 3600;
 
-// The recorder samples the complete telemetry set for calculations. These
-// fields control what is retained in the raw black-box export.
+// These fields select optional CSV columns. The journal retains all telemetry.
 export const recordingFields = [
   { key: 'ias_kt', label: '指示空速 IAS', unit: 'kt', group: '速度' },
   { key: 'true_airspeed_kt', label: '真空速 TAS', unit: 'kt', group: '速度' },
@@ -28,24 +27,14 @@ export const defaultRecordingFields = recordingFields.map(field => field.key);
 export const experimentColumns = [
   'target_ias_kt', 'target_mach', 'target_altitude_ft', 'engine_model',
   'route', 'cost_index', 'run_number', 'start_reference', 'end_reference',
+  'start_lat', 'start_lon', 'start_course', 'end_lat', 'end_lon', 'end_course', 'setup_confirmed',
 ];
-
-export const experimentDefaults = {
-  target_ias_kt: 300,
-  target_mach: 0.78,
-  target_altitude_ft: 30000,
-  engine_model: '未确认',
-  route: 'EGLL-LFMN',
-  cost_index: 0,
-  run_number: 1,
-  start_reference: '',
-  end_reference: '',
-};
 
 export function normalizeExperiment(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('缺少实验条件');
   const numeric = (key, min, max, integer = false) => {
-    const number = Number(value[key]);
+    const input = value[key];
+    const number = typeof input === 'number' ? input : NaN;
     if (!Number.isFinite(number) || number < min || number > max || (integer && !Number.isInteger(number))) {
       throw new Error(`${key} 超出有效范围`);
     }
@@ -56,7 +45,9 @@ export function normalizeExperiment(value) {
     if ((required && !result) || result.length > maxLength) throw new Error(`${key} 格式无效`);
     return result;
   };
-  return {
+  if (!['LEAP-1A26', 'PW1127G-JM'].includes(value.engine_model)) throw new Error('engine_model 请选择发动机型号');
+  if (value.setup_confirmed !== true) throw new Error('请核对发动机型号、航路和控制条件');
+  const result = {
     target_ias_kt: numeric('target_ias_kt', 100, 400),
     target_mach: numeric('target_mach', 0.3, 0.95),
     target_altitude_ft: numeric('target_altitude_ft', 3000, 45000),
@@ -66,7 +57,20 @@ export function normalizeExperiment(value) {
     run_number: numeric('run_number', 1, 999, true),
     start_reference: text('start_reference', 120, false),
     end_reference: text('end_reference', 120, false),
+    start_lat: numeric('start_lat', -89.9, 89.9),
+    start_lon: numeric('start_lon', -180, 180),
+    start_course: numeric('start_course', 0, 359.999999),
+    end_lat: numeric('end_lat', -89.9, 89.9),
+    end_lon: numeric('end_lon', -180, 180),
+    end_course: numeric('end_course', 0, 359.999999),
+    setup_confirmed: true,
   };
+  const { start, end } = routeGates(result);
+  if (gatePosition(start, end).along <= 0 || gatePosition(end, start).along >= 0 ||
+      geodesicDistanceNm(start.latitude, start.longitude, end.latitude, end.longitude) < 0.1) {
+    throw new Error('两道门至少相距 0.1 NM，方向须沿起点到终点的航向');
+  }
+  return result;
 }
 
 export function sampleFlags(sample) {
@@ -74,8 +78,14 @@ export function sampleFlags(sample) {
   const r = sample.raw;
   const flags = [];
   if ([r.sim_time, r.paused, r.sim_speed, r.sim_speed_actual, r.ground_speed_multiplier, r.replay,
-    r.fuel_remaining_kg, r.latitude, r.longitude, r.mach, r.true_airspeed_m_s,
-    sample.groundspeed_kt, sample.flow].some(value => value === null)) flags.push('missing_data');
+    r.fuel_remaining_kg, r.latitude, r.longitude, r.mach, r.true_airspeed_m_s, r.ias_kt, r.altitude_m,
+    sample.groundspeed_kt, sample.flow].some(value => !Number.isFinite(value))) flags.push('missing_data');
+  const aircraft = sample.aircraft?.replaceAll('\\', '/').toLowerCase();
+  if (!aircraft?.split('/').some(part => /^(?:toliss|tolissa320(?:neo)?(?:[_ .-].*)?)$/.test(part)) || !/(?:^|\/)a320(?:neo)?(?:_[a-z0-9]+)*\.acf$/.test(aircraft)) flags.push('wrong_aircraft');
+  const engineFlows = r.engine_fuel_flow_kg_s;
+  if (r.engine_count !== 2 || !Array.isArray(engineFlows) || engineFlows.length < 2 ||
+      ![engineFlows[0], engineFlows[1]].every(value => Number.isFinite(value) && value > 0)) flags.push('engine_configuration');
+  if (!sample.coherence?.ok) flags.push('unsynced');
   if (r.paused === 1 || r.sim_speed === 0 || r.sim_speed_actual === 0) flags.push('paused');
   if ((r.sim_speed !== null && ![0, 1].includes(r.sim_speed)) ||
       (r.ground_speed_multiplier !== null && Math.abs(r.ground_speed_multiplier - 1) > 0.001) ||
@@ -86,11 +96,8 @@ export function sampleFlags(sample) {
 
 export function recordingReadiness(sample) {
   if (!sample) return { ready: false, blockers: ['disconnected'] };
-  const blockers = [...new Set(sampleFlags(sample))];
-  if (!Number.isFinite(sample.flow) || !(sample.raw?.engine_count > 0)) {
-    blockers.push('missing_data');
-  }
-  return { ready: blockers.length === 0, blockers: [...new Set(blockers)] };
+  const blockers = sampleFlags(sample);
+  return { ready: blockers.length === 0, blockers };
 }
 
 const earthRadiusNm = 3440.065;
@@ -116,9 +123,20 @@ function initialBearingDeg(latitude1, longitude1, latitude2, longitude2) {
   return (angle * 180 / Math.PI + 360) % 360;
 }
 
+export function routeGates(experiment) {
+  const gate = key => ({ latitude: experiment[`${key}_lat`], longitude: experiment[`${key}_lon`], course: experiment[`${key}_course`] });
+  return { start: gate('start'), end: gate('end') };
+}
+
+export function gatePosition(gate, position) {
+  const args = [gate.latitude, gate.longitude, position.latitude, position.longitude];
+  const angle = (initialBearingDeg(...args) - gate.course) * Math.PI / 180;
+  const distance = geodesicDistanceNm(...args);
+  return { along: distance * Math.cos(angle), cross: distance * Math.sin(angle) };
+}
+
 export function metrics(previous, sample, last, lastObserved = previous) {
   const flags = new Set(sampleFlags(sample));
-  const blocking = ['aircraft_changed', 'flight_reset'];
   if (previous) {
     const prevFlags = sampleFlags(previous);
     if (prevFlags.length) flags.add('previous_invalid');
@@ -145,6 +163,8 @@ export function metrics(previous, sample, last, lastObserved = previous) {
     if (wall <= 0 || wall > 3) flags.add('sample_gap');
     if (dt <= 0 || dt > wall * 1.5 + 0.25) flags.add('sim_clock');
     if (tank < -0.1) flags.add('fuel_increase');
+    if (dt > 0 && geodesicDistanceNm(previous.raw.latitude, previous.raw.longitude, sample.raw.latitude, sample.raw.longitude) >
+        2 * Math.max(previous.groundspeed_kt, sample.groundspeed_kt) * dt / 3600 + 0.05) flags.add('position_jump');
     if (!flags.size) {
       const geoDistance = geodesicDistanceNm(
         previous.raw.latitude, previous.raw.longitude, sample.raw.latitude, sample.raw.longitude,
@@ -168,9 +188,14 @@ export function metrics(previous, sample, last, lastObserved = previous) {
   const distance = total('distance');
   const geoDistance = total('geo_distance');
   const flow = total('flow');
-  const invalidRun = Boolean(last?.invalid_run || blocking.some(flag => flags.has(flag)));
+  const invalidRun = Boolean(last?.invalid_run || excluded || [...flags].some(flag => flag !== 'first_sample'));
+  if (invalidRun) return {
+    flags: [...flags], included, excluded, invalid_run: true, interval_wall_seconds: wall, interval_sim_seconds: null,
+    dt: null, distance: null, geo_distance: null, tank: null, flow: null,
+    ground_track_deg: null, mean_flow_kg_h: null, fuel_difference_kg: null, kg_nm: null, kg_nm_geo: null,
+  };
   return {
-    flags: [...flags], included, excluded, invalid_run: invalidRun,
+    flags: [...flags], included, excluded, invalid_run: false,
     interval_wall_seconds: wall, interval_sim_seconds: interval?.dt ?? null,
     dt: total('dt'), distance, geo_distance: geoDistance, tank, flow,
     ground_track_deg: interval?.ground_track_deg ?? null,
@@ -187,12 +212,12 @@ export const rawColumns = [
   'engine_1_fuel_flow_kg_s', 'engine_2_fuel_flow_kg_s', 'total_fuel_flow_kg_h', 'total_weight_kg',
   'outside_air_temp_c', 'wind_speed_kt', 'wind_direction_deg', 'recording_label', 'aircraft_path',
   'engine_count', 'paused', 'sim_speed', 'sim_speed_actual', 'ground_speed_multiplier', 'replay',
-  'api_version', 'xplane_version', 'transport', 'quality_flags', ...experimentColumns,
+  'api_version', 'xplane_version', 'transport', 'quality_flags', 'sample_role',
+  'capture_window_ms', 'sim_time_before', 'sim_time_after', ...experimentColumns,
 ];
 
-export function rawRow(sample, label, flags, selectedFields = defaultRecordingFields, experiment = null) {
+export function rawRow(sample, label, flags, experiment = null, role = null) {
   const r = sample.raw;
-  const selected = new Set(selectedFields);
   const engineFlow = index => {
     const value = r.engine_fuel_flow_kg_s?.[index];
     return index < r.engine_count && Number.isFinite(value) && value >= 0 ? value : null;
@@ -204,20 +229,24 @@ export function rawRow(sample, label, flags, selectedFields = defaultRecordingFi
     engine_1_fuel_flow_kg_s: engineFlow(0), engine_2_fuel_flow_kg_s: engineFlow(1),
     recording_label: label, api_version: sample.version, xplane_version: sample.xplaneVersion,
     transport: sample.transport, quality_flags: flags.join('|'), bindings_json: sample.bindings,
+    sample_role: role, monotonic_ms: sample.monotonic, source_generation: sample.generation,
+    source_changes: sample.changes, capture_window_ms: sample.coherence?.windowMs,
+    sim_time_before: sample.coherence?.simTimeBefore, sim_time_after: sample.coherence?.simTimeAfter,
+    coherence: sample.coherence,
   };
-  for (const column of ['latitude', 'longitude', 'altitude_m', 'altitude_ft', 'ias_kt', 'groundspeed_m_s',
-    'groundspeed_kt', 'true_airspeed_m_s', 'true_airspeed_kt', 'mach', 'heading_true_deg', 'vertical_speed_fpm',
-    'fuel_remaining_kg', 'engine_fuel_flow_kg_s',
-    'engine_1_fuel_flow_kg_s', 'engine_2_fuel_flow_kg_s', 'total_fuel_flow_kg_h', 'total_weight_kg',
-    'outside_air_temp_c', 'wind_speed_kt', 'wind_direction_deg']) {
-    if (!selected.has(column)) row[column] = null;
-  }
   for (const column of experimentColumns) row[column] = experiment?.[column] ?? null;
   return row;
 }
 
+const optionalRawColumns = new Set(defaultRecordingFields);
+export function selectedRawColumns(fields) {
+  const selected = new Set(fields ?? defaultRecordingFields);
+  return rawColumns.filter(key => !optionalRawColumns.has(key) || selected.has(key));
+}
+
 export const metricColumns = [
-  'timestamp', 'recording_label', 'quality_flags', 'included', 'excluded', 'invalid_run',
+  'timestamp', 'recording_label', 'quality_flags', 'included', 'excluded', 'invalid_run', 'run_phase', 'record_version',
+  'start_fraction', 'end_fraction', 'start_sim_time', 'end_sim_time', 'start_fuel_kg', 'end_fuel_kg',
   'interval_wall_seconds', 'interval_sim_seconds',
   'valid_sim_seconds', 'distance_nm', 'distance_geo_nm', 'ground_track_deg', 'fuel_used_kg', 'fuel_integrated_kg',
   'mean_flow_kg_h', 'fuel_difference_kg', 'kg_nm', 'kg_nm_geo', ...experimentColumns,
@@ -226,7 +255,7 @@ export const metricColumns = [
 export function metricRow(timestamp, value, experiment = null) {
   const row = {
     timestamp, recording_label: experiment?.recording_label ?? null,
-    quality_flags: value.flags.join('|'), included: value.included, excluded: value.excluded,
+    quality_flags: value.flags?.join('|'), included: value.included, excluded: value.excluded,
     invalid_run: value.invalid_run, interval_wall_seconds: value.interval_wall_seconds,
     interval_sim_seconds: value.interval_sim_seconds, valid_sim_seconds: value.dt,
     distance_nm: value.distance, distance_geo_nm: value.geo_distance, ground_track_deg: value.ground_track_deg,

@@ -202,3 +202,9 @@ td:last-child { white-space: nowrap; }
   .trend-panel .panel-heading { flex-wrap: wrap; }
   .charts { grid-template-columns: minmax(0, 1fr); }
 }
+
+.route-gate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin: 0; min-inline-size: 0; }
+.route-gate input { min-width: 0; width: 100%; }
+.gate-hint { margin: 0; }
+.experiment-grid .setup-check { display: flex; align-items: flex-start; gap: .45rem; }
+.experiment-grid .setup-check input { width: auto; }

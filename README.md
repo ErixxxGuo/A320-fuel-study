@@ -1,27 +1,15 @@
 # A320neo 爬升速度研究
 
-**不同爬升目标速度如何影响 A320neo 的燃油消耗和用时？**  
-一项基于 X-Plane 12 与 ToLiss A320neo 的 EPQ 对照实验。
+通过飞前预测与 ToLiss A320neo 配对试飞，研究不同爬升目标速度对共同航段耗油和用时的影响，并检验预测误差。
 
-在相同机型、航线、重量、天气、成本指数和巡航条件下，比较不同爬升目标速度。主结果使用共同航段的剩余燃油差值，双发燃油流量积分用于交叉核对；同时报告 kg/NM 和飞行用时。
+**实验流程**　确定共同配置 → Stage A 保存预测 → Stage B 配对重复试飞 → 比较差值与误差。
 
-## 目录
-
-| 路径 | 内容 |
+| 要做的事 | 入口 |
 |---|---|
-| `docs/` | 研究方案和文献背景 |
-| `software/` | 本地数据采集面板、测试和原始记录 |
-| `logs/` | EPQ 过程日志、早期需求基线和 Prompt 记录 |
-| `ai_memory/` | 项目背景、研究方向和当前状态 |
+| 制定实验条件与比较口径 | [研究方案](docs/研究方案.md) · [实验配置模板](experiments/实验配置模板.md) |
+| 查阅公式、参数依据与外部对照 | [建模与验证](docs/建模与验证.md) · [文献与数据依据](docs/文献与背景.md) |
+| Stage A 飞前预测门户 | [预测器说明与待补功能](software/predictor/README.md) |
+| Stage B 在 X-Plane 12 采集航段数据 | [记录器运行、导出与待补功能](software/recorder/README_zh.md) |
+| 向导师演示 180 NM 教学案例 | [Climb Lab 双语入口与维护说明](software/demo/README.md) |
 
-## 快速开始
-
-在 X-Plane 12 中载入 ToLiss A320neo，然后在 `software/` 运行：
-
-```powershell
-npm start
-```
-
-打开 `http://127.0.0.1:8787`。没有模拟器时可点“预览演示”。完整配置、CSV 字段和计算口径见 [software/README_zh.md](software/README_zh.md)。
-
-研究入口：[研究方案](docs/研究方案.md) · [文献与背景](docs/文献与背景.md)
+`experiments/` 存放各轮配置、飞前预测和对比表。`logs/` 保存 EPQ 过程记录与旧稿，`ai_memory/` 保存当前项目状态，`ai_temp/` 保存临时产物。

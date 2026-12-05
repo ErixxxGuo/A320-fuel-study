@@ -37,12 +37,15 @@ const flagLabels = {
   replay: '正在回放', previous_invalid: '上一采样不可用', source_changed: '采样来源变化',
   state_changed: '两次采样间状态变化', aircraft_changed: '飞机或发动机数量变化', flight_reset: '飞行计时重置',
   sample_gap: '采样间隔过长', sim_clock: '模拟器计时停滞或跳变', fuel_increase: '燃油读数增加',
-  first_sample: '第一条采样',
+  first_sample: '第一条采样', wrong_aircraft: '未识别到 ToLiss A320neo', engine_configuration: '需要两台发动机均有正流量',
+  unsynced: '遥测采集时间窗超限', position_jump: '位置跳变', gate_order: '越线顺序或航段距离无效',
+  missed_start_gate: '错过起点门或缺少越线前采样', missed_end_gate: '偏离终点门',
 };
-const phases = { recording: '记录中', stopped: '已停止', interrupted: '记录中断' };
+const phases = { armed: '等待起点', recording: '记录中', completed: '航段完成', invalid: '航段无效', cancelled: '已取消', stopped: '旧版记录', interrupted: '记录中断' };
 const experimentInputIds = [
   'target-ias', 'target-mach', 'target-altitude', 'engine-model',
   'cost-index', 'route', 'run-number', 'start-reference', 'end-reference',
+  'start-lat', 'start-lon', 'start-course', 'end-lat', 'end-lon', 'end-course', 'setup-confirmed',
 ];
 let state = null;
 let demo = false;
@@ -105,6 +108,9 @@ function experimentValues() {
     run_number: Number(value('run-number')),
     start_reference: value('start-reference'),
     end_reference: value('end-reference'),
+    start_lat: $('start-lat').valueAsNumber, start_lon: $('start-lon').valueAsNumber, start_course: $('start-course').valueAsNumber,
+    end_lat: $('end-lat').valueAsNumber, end_lon: $('end-lon').valueAsNumber, end_course: $('end-course').valueAsNumber,
+    setup_confirmed: $('setup-confirmed').checked,
   };
 }
 
@@ -121,7 +127,7 @@ function renderExperimentSummary() {
 
 function render() {
   const run = state?.run;
-  const recording = run?.phase === 'recording';
+  const recording = ['armed', 'recording'].includes(run?.phase);
   if (recording) demo = false;
   const data = demo ? demoTelemetry() : online ? state : null;
   const sample = data?.latest;
@@ -171,23 +177,24 @@ function render() {
 }
 
 function renderRecorder(run, transport, sample) {
-  const recording = run?.phase === 'recording';
+  const busy = ['armed', 'recording'].includes(run?.phase);
   const m = run?.metrics;
   const chosen = selectedFields();
   const readiness = sample?.recording;
   const blockers = (readiness?.blockers ?? []).map(flag => flagLabels[flag] ?? flag);
   const ready = Boolean(transport && readiness?.ready);
+  experimentInputIds.forEach(id => { $(id).disabled = busy || pending || demo; });
   const experimentReady = experimentIsValid();
-  $('start').disabled = demo || pending || recording || !ready || !chosen.length || !experimentReady;
-  $('stop').disabled = demo || pending || !online || !recording;
-  $('label').disabled = demo || recording || pending;
-  fieldInputs.forEach(input => { input.disabled = demo || recording || pending; });
-  $('select-all').disabled = demo || recording || pending;
-  $('select-none').disabled = demo || recording || pending;
-  $('run-status').dataset.recording = String(Boolean(recording));
+  $('start').disabled = demo || pending || busy || !ready || !chosen.length || !experimentReady;
+  $('stop').disabled = demo || pending || !online || !busy;
+  $('label').disabled = demo || busy || pending;
+  fieldInputs.forEach(input => { input.disabled = demo || busy || pending; });
+  $('select-all').disabled = demo || busy || pending;
+  $('select-none').disabled = demo || busy || pending;
+  $('run-status').dataset.recording = String(busy);
   const recordedCount = run?.selectedFields?.length ?? 0;
   put('run-status', demo ? '演示模式' : run
-    ? `${recording ? phases.recording : run.experiment ? '最近一次记录' : '旧格式历史记录'} · ${run.label} · ${run.rows} 点${recordedCount ? ` · ${recordedCount} 项` : ''}`
+    ? `${phases[run.phase] ?? run.phase} · ${run.label} · ${run.rows} 点${recordedCount ? ` · ${recordedCount} 项` : ''}`
     : '尚未记录');
   put('selected-count', `已选 ${chosen.length} 项`);
   put('duration', run ? measure(Math.max(0, ((run.ended ? Date.parse(run.ended) : Date.now()) - Date.parse(run.started)) / 1000), 's') : '—');
@@ -200,9 +207,8 @@ function renderRecorder(run, transport, sample) {
     ? `油箱差值 − 流量积分 ${measure(m.fuel_difference_kg, 'kg', 2)} · 平均发动机流量 ${measure(m.mean_flow_kg_h, 'kg/h', 1)}` : '');
   const quality = [];
   if (!demo) {
-    if (m?.invalid_run) quality.push('飞行计时重置或机型变化，本次 kg/NM 停止计算');
-    if (m?.excluded) quality.push(`已排除 ${m.excluded} 个区间，累计值仅覆盖有效区间`);
-    const currentFlags = m?.flags?.filter(flag => flag !== 'first_sample') ?? [];
+    const currentFlags = run?.terminalFlags ?? [];
+    if (state?.recoveryWarnings?.length) quality.push(...state.recoveryWarnings);
     if (currentFlags.length) quality.push(currentFlags.map(flag => flagLabels[flag] ?? flag).join('、'));
     if (requestError || state?.recordingError) quality.push(requestError || state.recordingError);
   }
@@ -210,19 +216,21 @@ function renderRecorder(run, transport, sample) {
 
   let readinessText;
   if (demo) readinessText = '演示模式仅用于预览，不能开始正式记录。';
-  else if (recording) readinessText = '正在后台采样；暂停、倍率变化或断线区间不会计入累计结果。';
+  else if (run?.phase === 'armed') readinessText = '已待命，等待从上游穿过起点门。';
+  else if (busy) readinessText = '正在记录共同航段。穿过终点门后自动完成。';
   else if (!transport) readinessText = '连接 X-Plane 并加载航班后才能开始记录。';
-  else if (!chosen.length) readinessText = '至少保留一项原始记录字段。';
-  else if (!experimentReady) readinessText = '请先完整填写目标速度、Mach、高度、发动机和航次条件。';
+  else if (!chosen.length) readinessText = '至少选择一列原始 CSV 数据。';
+  else if (!experimentReady) readinessText = '请展开实验条件，填写起止门并确认配置。';
   else if (!ready) readinessText = `暂不可开始：${blockers.join('、') || '数据尚未就绪'}。`;
-  else readinessText = '记录条件就绪：已连接、1× 实时运行，关键燃油和飞行字段可用。';
+  else readinessText = '记录条件就绪。请在飞越起点门之前待命。';
   put('record-readiness', readinessText);
-  $('record-readiness').dataset.tone = ready && !recording ? 'ready' : recording ? 'recording' : 'idle';
+  $('record-readiness').dataset.tone = ready && !busy ? 'ready' : busy ? 'recording' : 'idle';
   $('start').title = ready ? '' : readinessText;
 
-  $('exports').hidden = !run || recording || !run.rows;
-  if (run && !recording) {
+  $('exports').hidden = !run || busy || !run.rows;
+  if (run && !busy) {
     $('raw-export').href = `/api/recordings/${run.id}/raw.csv`;
+    $('full-export').href = `/api/recordings/${run.id}/full.jsonl`;
     $('metrics-export').href = `/api/recordings/${run.id}/metrics.csv`;
   }
 }

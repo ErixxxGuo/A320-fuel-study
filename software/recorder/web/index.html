@@ -87,8 +87,8 @@
             </div>
             <div class="record-controls">
               <div class="actions record-actions">
-                <button id="start" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-record"/></svg>开始记录</button>
-                <button type="button" id="stop" class="secondary" disabled>停止记录</button>
+                <button id="start" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-record"/></svg>待命</button>
+                <button type="button" id="stop" class="secondary" disabled>取消本趟</button>
               </div>
               <p class="readiness" id="record-readiness" role="status">正在检查记录条件…</p>
             </div>
@@ -109,12 +109,24 @@
                 <label>航路<input id="route" type="text" maxlength="120" value="EGLL-LFMN" required></label>
                 <label>重复序号<input id="run-number" type="number" min="1" max="999" step="1" value="1" required></label>
                 <label>起点参照<input id="start-reference" type="text" maxlength="120" placeholder="速度切换航路点"></label>
-                <label class="wide">终点参照<input id="end-reference" type="text" maxlength="120" placeholder="共同测量终点"></label>
+                <label>终点参照<input id="end-reference" type="text" maxlength="120" placeholder="共同测量终点"></label>
+                <p class="wide gate-hint">各趟沿同一方向穿过两道门。输入航路点坐标和通过时的真航迹方向，门线向两侧各延伸 0.5 NM。</p>
+                <fieldset class="route-gate wide"><legend>起点门</legend>
+                  <label>纬度（°）<input id="start-lat" type="number" min="-89.9" max="89.9" step="any" required></label>
+                  <label>经度（°）<input id="start-lon" type="number" min="-180" max="180" step="any" required></label>
+                  <label>真航迹方向（°）<input id="start-course" type="number" min="0" max="359.999999" step="any" required></label>
+                </fieldset>
+                <fieldset class="route-gate wide"><legend>终点门</legend>
+                  <label>纬度（°）<input id="end-lat" type="number" min="-89.9" max="89.9" step="any" required></label>
+                  <label>经度（°）<input id="end-lon" type="number" min="-180" max="180" step="any" required></label>
+                  <label>真航迹方向（°）<input id="end-course" type="number" min="0" max="359.999999" step="any" required></label>
+                </fieldset>
+                <label class="wide setup-check"><input id="setup-confirmed" type="checkbox" required>已在 ToLiss 核对发动机型号、飞行计划、初始重量和实验设置</label>
               </div>
             </details>
             <details class="black-box-fields">
               <summary>原始 CSV 字段 <span id="selected-count">已选 17 项</span></summary>
-              <div class="field-actions"><span>选择记录字段</span><button type="button" id="select-all" class="text-button">全选</button><button type="button" id="select-none" class="text-button">清空</button></div>
+              <div class="field-actions"><span>仅选择 CSV 列，完整采样保存在 JSONL</span><button type="button" id="select-all" class="text-button">全选</button><button type="button" id="select-none" class="text-button">清空</button></div>
               <div class="field-grid">
                 <label><input type="checkbox" name="record-field" value="ias_kt" checked><span>指示空速 <small>IAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="true_airspeed_kt" checked><span>真空速 <small>TAS · kt</small></span></label><label><input type="checkbox" name="record-field" value="mach" checked><span>马赫数 <small>Mach</small></span></label><label><input type="checkbox" name="record-field" value="groundspeed_kt" checked><span>地速 <small>GS · kt</small></span></label><label><input type="checkbox" name="record-field" value="vertical_speed_fpm" checked><span>垂直速度 <small>ft/min</small></span></label><label><input type="checkbox" name="record-field" value="altitude_ft" checked><span>海拔高度 <small>ft MSL</small></span></label>
                 <label><input type="checkbox" name="record-field" value="fuel_remaining_kg" checked><span>剩余燃油 <small>kg</small></span></label><label><input type="checkbox" name="record-field" value="total_fuel_flow_kg_h" checked><span>总燃油流量 <small>kg/h</small></span></label><label><input type="checkbox" name="record-field" value="latitude" checked><span>纬度 <small>°</small></span></label><label><input type="checkbox" name="record-field" value="longitude" checked><span>经度 <small>°</small></span></label>
@@ -141,6 +153,7 @@
             <div class="downloads" id="exports" hidden>
               <a class="secondary button" id="raw-export" download>下载原始 CSV</a>
               <a class="secondary button" id="metrics-export" download>下载指标 CSV</a>
+              <a class="secondary button" id="full-export" download>下载完整 JSONL</a>
             </div>
           </div>
         </div>
