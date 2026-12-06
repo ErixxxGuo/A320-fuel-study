@@ -1,0 +1,1115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stage A Predictor · ToLiss A320neo 爬升预测器</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --border: #c9d4df;
+    --ink: #192f4a;
+    --muted: #52677d;
+    --navy: #152b44;
+    --accent: #0c6e9e;
+    --accent-hover: #095880;
+    --gold: #d9822b;
+    --danger-bg: #fdf1f0;
+    --danger-ink: #9e2a2b;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    padding-bottom: 84px;
+  }
+  main {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 20px clamp(14px, 3vw, 40px) 28px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #bec9d5;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: clamp(22px, 2.4vw, 30px);
+    letter-spacing: -0.01em;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 13px;
+    color: #0c5377;
+    background: #e4f1f8;
+    border: 1px solid #bcd9ea;
+    border-radius: 999px;
+    padding: 3px 11px;
+    font-weight: 600;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 350px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .panel h2 {
+    margin: 0 0 12px;
+    font-size: 17px;
+    color: var(--ink);
+  }
+  .group-title {
+    margin: 14px 0 8px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    border-bottom: 1px solid #e6edf3;
+    padding-bottom: 4px;
+  }
+  .group-title:first-of-type { margin-top: 2px; }
+  .grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .field label {
+    font-size: 13px;
+    color: #364e67;
+    font-weight: 500;
+  }
+  .field input, .field select {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid #b5c3d0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    background: #fff;
+    font-variant-numeric: tabular-nums;
+  }
+  .field input:focus, .field select:focus {
+    outline: 2px solid #8ac7e4;
+    border-color: var(--accent);
+  }
+  details {
+    margin-top: 10px;
+    border: 1px solid #dce5ee;
+    border-radius: 7px;
+    padding: 8px 11px;
+    background: #f9fbfd;
+  }
+  summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: #294664;
+    user-select: none;
+  }
+  details[open] summary { margin-bottom: 10px; }
+  .mini-btn {
+    padding: 6px 10px;
+    font-size: 13px;
+    border: 1px solid #aac0d1;
+    background: #eef5fa;
+    color: #164463;
+    border-radius: 6px;
+    cursor: pointer;
+    width: 100%;
+    margin-top: 4px;
+  }
+  .mini-btn:hover { background: #dfeef8; }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    margin-top: 6px;
+    color: #364e67;
+  }
+  .check-row input { width: auto; }
+
+  /* Right result area */
+  .results { display: flex; flex-direction: column; gap: 16px; }
+  .error-box {
+    background: var(--danger-bg);
+    border: 1px solid #e6b3b3;
+    border-left: 4px solid var(--danger-ink);
+    color: var(--danger-ink);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 14px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: 9px;
+    padding: 13px 15px;
+  }
+  .kpi.toc-card { border-top-color: var(--gold); }
+  .kpi small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .kpi strong {
+    display: block;
+    font-size: 22px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .kpi span {
+    display: block;
+    font-size: 12px;
+    color: #496076;
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Plot card */
+  .plot-card {
+    background: var(--navy);
+    color: #f4f7fb;
+    border-radius: 10px;
+    padding: 16px 18px 12px;
+  }
+  .plot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .plot-head h2 {
+    margin: 0;
+    font-size: 17px;
+    color: #fff;
+  }
+  .axis-toggle button {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 11px;
+    border-radius: 5px;
+    border: 1px solid #4d6a87;
+    background: transparent;
+    color: #d7e4f0;
+    cursor: pointer;
+  }
+  .axis-toggle button[aria-pressed="true"] {
+    background: #cee9f8;
+    color: #142b42;
+    border-color: #cee9f8;
+    font-weight: 600;
+  }
+  .legend {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: #c8d8e8;
+    margin-bottom: 6px;
+  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  #chart { display: block; width: 100%; height: auto; max-height: 300px; }
+
+  /* Table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #e1e9f0;
+    text-align: right;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  th {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+    background: #f6f9fc;
+  }
+  tr:last-child td { border-bottom: 0; }
+  .pill {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: #edf3f8;
+    color: #2f4d6b;
+    margin-left: 6px;
+  }
+
+  /* Bottom-right Calculate dock */
+  .action-dock {
+    position: fixed;
+    right: 24px;
+    bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 50;
+  }
+  .status-hint {
+    background: rgba(25, 47, 74, 0.9);
+    color: #eef5fc;
+    font-size: 12px;
+    padding: 6px 11px;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+    transition: opacity 0.2s;
+  }
+  .export-btn {
+    padding: 11px 15px;
+    border-radius: 8px;
+    border: 1px solid #b5c6d6;
+    background: #ffffff;
+    color: #213d59;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(15, 36, 58, 0.12);
+  }
+  .export-btn:hover { background: #eef4f9; }
+  .calc-btn {
+    padding: 12px 28px;
+    border-radius: 8px;
+    border: 0;
+    background: var(--accent);
+    color: #ffffff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(12, 110, 158, 0.35);
+    transition: transform 0.1s, background 0.15s;
+  }
+  .calc-btn:hover { background: var(--accent-hover); }
+  .calc-btn:active { transform: translateY(1px); }
+  .calc-btn.dirty {
+    background: #c46819;
+    box-shadow: 0 6px 18px rgba(196, 104, 25, 0.38);
+  }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .kpis { grid-template-columns: 1fr; }
+    .action-dock { right: 14px; bottom: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Stage A 爬升预测器</h1>
+    </div>
+    <span class="badge" id="aircraftBadge">默认机型：ToLiss A320neo V1.3.2 (OpenAP A20N)</span>
+  </header>
+
+  <div class="layout">
+    <!-- Left: Single-scenario inputs -->
+    <aside class="panel" aria-label="实验参数配置">
+      <h2>实验参数配置</h2>
+
+      <div class="group-title">航路点与爬升目标</div>
+      <div class="grid2">
+        <div class="field">
+          <label for="startWaypoint">共同起点航路点</label>
+          <input id="startWaypoint" type="text" value="GATE1" placeholder="如 GATE1">
+        </div>
+        <div class="field">
+          <label for="endWaypoint">共同终点航路点</label>
+          <input id="endWaypoint" type="text" value="GATE2" placeholder="如 GATE2">
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="routeDistanceNm">沿航路距离 (NM)</label>
+          <input id="routeDistanceNm" type="number" min="20" max="3000" step="1" value="200">
+        </div>
+        <div class="field">
+          <label for="cruiseAltFt">爬升顶点 / 巡航高度 (ft)</label>
+          <input id="cruiseAltFt" type="number" min="15000" max="39800" step="1000" value="35000">
+        </div>
+      </div>
+
+      <details>
+        <summary>起终点坐标算距离（选填）</summary>
+        <div class="grid2">
+          <div class="field">
+            <label for="startLat">起点纬度 (°)</label>
+            <input id="startLat" type="number" step="0.0001" placeholder="如 51.4700">
+          </div>
+          <div class="field">
+            <label for="startLon">起点经度 (°)</label>
+            <input id="startLon" type="number" step="0.0001" placeholder="如 -0.4543">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="endLat">终点纬度 (°)</label>
+            <input id="endLat" type="number" step="0.0001" placeholder="如 48.8566">
+          </div>
+          <div class="field">
+            <label for="endLon">终点经度 (°)</label>
+            <input id="endLon" type="number" step="0.0001" placeholder="如 2.3522">
+          </div>
+        </div>
+        <button type="button" class="mini-btn" id="calcDistBtn">按大圆距离填入「沿航路距离」</button>
+      </details>
+
+      <div class="group-title">速度与飞行状态</div>
+      <div class="grid2">
+        <div class="field">
+          <label for="startAltFt">起点高度 (ft)</label>
+          <input id="startAltFt" type="number" min="0" max="30000" step="500" value="10000">
+        </div>
+        <div class="field">
+          <label for="startIasKt">起点初始 IAS (kt)</label>
+          <input id="startIasKt" type="number" min="180" max="340" step="5" value="250">
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="targetIasKt">目标爬升 IAS (kt)</label>
+          <input id="targetIasKt" type="number" min="200" max="340" step="5" value="300">
+        </div>
+        <div class="field">
+          <label for="climbMach">爬升 / 巡航 Mach</label>
+          <input id="climbMach" type="number" min="0.65" max="0.82" step="0.01" value="0.78">
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="initialMassKg">起点总质量 (kg)</label>
+          <input id="initialMassKg" type="number" min="45000" max="79000" step="500" value="65000">
+        </div>
+        <div class="field">
+          <label for="isaDevC">ISA 温差 (°C)</label>
+          <input id="isaDevC" type="number" min="-30" max="30" step="1" value="0">
+        </div>
+      </div>
+
+      <div class="group-title">ToLiss A320neo 发动机配置</div>
+      <div class="field">
+        <label for="engineId">发动机型号</label>
+        <select id="engineId">
+          <option value="LEAP-1A26" selected>CFM LEAP-1A26 (A320-251N)</option>
+          <option value="PW1127G-JM">PW1127G-JM (A320-271N)</option>
+        </select>
+      </div>
+
+      <details>
+        <summary>校准参数（试飞后微调）</summary>
+        <div class="grid2">
+          <div class="field">
+            <label for="esfAcc">加速分配 ESF</label>
+            <input id="esfAcc" type="number" min="0.1" max="0.8" step="0.05" value="0.30">
+          </div>
+          <div class="field">
+            <label for="kClb">爬升推力系数 κ</label>
+            <input id="kClb" type="number" min="0.60" max="1.20" step="0.01" value="0.88">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="nRho">推力密度指数 n</label>
+            <input id="nRho" type="number" min="0.50" max="1.10" step="0.01" value="0.78">
+          </div>
+          <div class="field">
+            <label for="cf1">油耗基准 Cf1 (×10⁻⁵)</label>
+            <input id="cf1" type="number" min="0.50" max="2.00" step="0.01" value="1.05">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label for="cf2Kt">空速斜率 Cf2 (kt)</label>
+            <input id="cf2Kt" type="number" min="200" max="5000" step="10" value="640">
+          </div>
+          <div class="field">
+            <label for="cfCr">巡航修正 Cf_cr</label>
+            <input id="cfCr" type="number" min="0.80" max="1.15" step="0.01" value="0.96">
+          </div>
+        </div>
+        <label class="check-row">
+          <input id="waveDrag" type="checkbox" checked>
+          启用跨声速波阻修正（Korn–Gur）
+        </label>
+      </details>
+    </aside>
+
+    <!-- Right: Clean, readable prediction output -->
+    <section class="results" aria-label="预测结果">
+      <div id="errorBox" class="error-box" hidden></div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <small>共同终点总用时</small>
+          <strong id="kpiTotalTime">—</strong>
+          <span id="kpiTotalTimeSub">—</span>
+        </div>
+        <div class="kpi">
+          <small>共同终点总耗油</small>
+          <strong id="kpiTotalFuel">—</strong>
+          <span id="kpiTotalFuelSub">—</span>
+        </div>
+        <div class="kpi toc-card">
+          <small>爬升顶点 TOC</small>
+          <strong id="kpiTocDist">—</strong>
+          <span id="kpiTocSub">—</span>
+        </div>
+        <div class="kpi">
+          <small>巡航尾段</small>
+          <strong id="kpiCruiseDist">—</strong>
+          <span id="kpiCruiseSub">—</span>
+        </div>
+      </div>
+
+      <div class="plot-card">
+        <div class="plot-head">
+          <h2>垂直飞行剖面</h2>
+          <div class="axis-toggle">
+            <button type="button" id="axisDist" aria-pressed="true">按距离 (NM)</button>
+            <button type="button" id="axisTime" aria-pressed="false">按时间 (min)</button>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:#74d7fa"></i>轨迹曲线</span>
+          <span><i class="dot" style="background:#a7e8b2"></i>IAS/Mach 转换</span>
+          <span><i class="dot" style="background:#ffb35c"></i>爬升顶点 TOC</span>
+          <span id="legendMeta" style="margin-left:auto;color:#9eb5cb"></span>
+        </div>
+        <svg id="chart" viewBox="0 0 860 300" role="img" aria-label="爬升与巡航高度剖面图"></svg>
+      </div>
+
+      <div class="panel">
+        <h2>关键节点摘要</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>飞行节点</th>
+              <th>高度 (ft)</th>
+              <th>距起点 (NM)</th>
+              <th>累计用时</th>
+              <th>累计耗油 (kg)</th>
+              <th>TAS / Mach</th>
+            </tr>
+          </thead>
+          <tbody id="milestoneRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- Bottom-right fixed Calculate dock -->
+<div class="action-dock">
+  <span id="statusHint" class="status-hint" hidden></span>
+  <button type="button" id="exportBtn" class="export-btn" title="保存当前配置与预测结果 JSON，便于与试飞记录对照">导出 JSON</button>
+  <button type="button" id="calculateBtn" class="calc-btn">Calculate</button>
+</div>
+
+<script>
+// === Stage A Physics Engine (synced with src/engine.mjs) ===
+const CONST = {
+  G: 9.80665,
+  R: 287.05287,
+  GAMMA: 1.4,
+  T0: 288.15,
+  P0: 101325,
+  RHO0: 1.225,
+  A0: 340.294,
+  BETA: -0.0065,
+  H_TROP: 11000,
+  T_TROP: 216.65,
+  DELTA_TROP: Math.pow(216.65 / 288.15, 9.80665 / (287.05287 * 0.0065)),
+  FT_TO_M: 0.3048,
+  NM_TO_M: 1852,
+  KT_TO_MS: 1852 / 3600,
+};
+
+const ENGINE_PRESETS = {
+  'LEAP-1A26': { f00: 120640, bpr: 11.0, kClb: 0.88, nRho: 0.78, cf1: 1.05e-5, cf2Kt: 640, cfCr: 0.96 },
+  'PW1127G-JM': { f00: 120430, bpr: 12.5, kClb: 0.88, nRho: 0.78, cf1: 1.01e-5, cf2Kt: 640, cfCr: 0.96 },
+};
+
+const AIRCRAFT_A20N = {
+  nEng: 2,
+  wingArea: 122.6,
+  cd0: 0.0175,
+  kInduced: 0.0392,
+  sweepDeg: 25.0,
+  tcRatio: 0.11,
+  kappaA: 0.95,
+  vmoKt: 350,
+  mmo: 0.82,
+  ceilingFt: 39800,
+};
+
+function atmosphere(altM, isaDevC = 0) {
+  const h = Math.max(0, altM);
+  let tempIsa, delta;
+  if (h <= CONST.H_TROP) {
+    tempIsa = CONST.T0 + CONST.BETA * h;
+    delta = Math.pow(tempIsa / CONST.T0, -CONST.G / (CONST.BETA * CONST.R));
+  } else {
+    tempIsa = CONST.T_TROP;
+    delta = CONST.DELTA_TROP * Math.exp((-CONST.G * (h - CONST.H_TROP)) / (CONST.R * CONST.T_TROP));
+  }
+  const temp = tempIsa + isaDevC;
+  const pressure = CONST.P0 * delta;
+  const rho = pressure / (CONST.R * temp);
+  const sound = Math.sqrt(CONST.GAMMA * CONST.R * temp);
+  return { temp, tempIsa, pressure, delta, rho, sound };
+}
+
+function casToMach(casMs, delta) {
+  const qcOverP0 = Math.pow(1 + 0.2 * Math.pow(casMs / CONST.A0, 2), 3.5) - 1;
+  return Math.sqrt(5 * (Math.pow(1 + qcOverP0 / delta, 2 / 7) - 1));
+}
+
+function machToCas(mach, delta) {
+  const qcOverP0 = delta * (Math.pow(1 + 0.2 * mach * mach, 3.5) - 1);
+  return CONST.A0 * Math.sqrt(5 * (Math.pow(1 + qcOverP0, 2 / 7) - 1));
+}
+
+function crossoverAltitudeM(casKt, targetMach) {
+  const casMs = casKt * CONST.KT_TO_MS;
+  const qcCas = Math.pow(1 + 0.2 * Math.pow(casMs / CONST.A0, 2), 3.5) - 1;
+  const qcMach = Math.pow(1 + 0.2 * targetMach * targetMach, 3.5) - 1;
+  const deltaTrans = qcCas / qcMach;
+  if (deltaTrans >= 1) return 0;
+  if (deltaTrans >= CONST.DELTA_TROP) {
+    const tRatio = Math.pow(deltaTrans, (-CONST.BETA * CONST.R) / CONST.G);
+    return (CONST.T0 * (tRatio - 1)) / CONST.BETA;
+  }
+  return CONST.H_TROP - ((CONST.R * CONST.T_TROP) / CONST.G) * Math.log(deltaTrans / CONST.DELTA_TROP);
+}
+
+function scheduleState(altM, casKt, climbMach, isaDevC) {
+  const atm = atmosphere(altM, isaDevC);
+  const rawMach = casToMach(casKt * CONST.KT_TO_MS, atm.delta);
+  const mach = Math.min(climbMach, rawMach);
+  return { ...atm, rawMach, mach, tas: mach * atm.sound, isMachPhase: rawMach >= climbMach - 1e-9 };
+}
+
+function computeDrag(massKg, tasMs, atm, cosGamma, waveDrag) {
+  const qS = 0.5 * atm.rho * tasMs * tasMs * AIRCRAFT_A20N.wingArea;
+  const cl = (massKg * CONST.G * cosGamma) / qS;
+  const mach = tasMs / atm.sound;
+  let cdWave = 0;
+  if (waveDrag) {
+    const cosL = Math.cos((AIRCRAFT_A20N.sweepDeg * Math.PI) / 180);
+    const mdd =
+      AIRCRAFT_A20N.kappaA / cosL -
+      AIRCRAFT_A20N.tcRatio / (cosL * cosL) -
+      cl / (10 * cosL * cosL * cosL);
+    const mCrit = mdd - Math.cbrt(0.1 / 80);
+    if (mach > mCrit) cdWave = 20 * Math.pow(mach - mCrit, 4);
+  }
+  const cd = AIRCRAFT_A20N.cd0 + AIRCRAFT_A20N.kInduced * cl * cl + cdWave;
+  return { drag: qS * cd, cl, cd, cdWave };
+}
+
+function computeClimbThrust(atm, mach, cfg) {
+  const eng = ENGINE_PRESETS[cfg.engineId] || ENGINE_PRESETS['LEAP-1A26'];
+  const bpr = eng.bpr;
+  const g0 = 0.0606 * bpr + 0.6337;
+  const k1 = (0.377 * (1 + bpr)) / Math.sqrt((1 + 0.82 * bpr) * g0);
+  const k2 = 0.23 + 0.19 * Math.sqrt(bpr);
+  const phiM = 1 - k1 * mach + k2 * mach * mach;
+  return AIRCRAFT_A20N.nEng * eng.f00 * cfg.kClb * Math.pow(atm.rho / CONST.RHO0, cfg.nRho) * phiM;
+}
+
+function computeFuelFlow(thrustN, tasMs, cfg, isCruise) {
+  const tasKt = tasMs / CONST.KT_TO_MS;
+  const tsfc = cfg.cf1 * (1 + tasKt / cfg.cf2Kt) * (isCruise ? cfg.cfCr : 1);
+  return tsfc * Math.max(0, thrustN);
+}
+
+function haversineNm(lat1, lon1, lat2, lon2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return (2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a)))) / CONST.NM_TO_M;
+}
+
+function runPrediction(cfg) {
+  if (!(cfg.initialMassKg >= 44000 && cfg.initialMassKg <= 82000)) throw new Error('起点总质量需在 44,000–82,000 kg 之间。');
+  if (!(cfg.startAltFt >= 0 && cfg.cruiseAltFt > cfg.startAltFt && cfg.cruiseAltFt <= AIRCRAFT_A20N.ceilingFt)) {
+    throw new Error(`巡航高度需高于起点高度且不超过 ${AIRCRAFT_A20N.ceilingFt} ft。`);
+  }
+  if (!(cfg.targetIasKt >= 200 && cfg.targetIasKt <= AIRCRAFT_A20N.vmoKt)) throw new Error('目标爬升 IAS 需在 200–350 kt 之间。');
+  if (!(cfg.climbMach >= 0.60 && cfg.climbMach <= AIRCRAFT_A20N.mmo)) throw new Error('爬升/巡航 Mach 需在 0.60–0.82 之间。');
+  if (!(cfg.routeDistanceNm > 10 && cfg.routeDistanceNm <= 3500)) throw new Error('沿航路距离需在 10–3,500 NM 之间。');
+
+  const startAltM = cfg.startAltFt * CONST.FT_TO_M;
+  const cruiseAltM = cfg.cruiseAltFt * CONST.FT_TO_M;
+  const totalDistM = cfg.routeDistanceNm * CONST.NM_TO_M;
+  const stepM = 100 * CONST.FT_TO_M;
+
+  let hM = startAltM, mass = cfg.initialMassKg, time = 0, distM = 0;
+  const startAtm = atmosphere(hM, cfg.isaDevC);
+  const startMach = Math.min(cfg.climbMach, casToMach(cfg.startIasKt * CONST.KT_TO_MS, startAtm.delta));
+  let tas = startMach * startAtm.sound;
+
+  const profile = [{
+    altFt: cfg.startAltFt, distNm: 0, timeS: 0, fuelKg: 0,
+    tasKt: tas / CONST.KT_TO_MS, mach: startMach, phase: 'start',
+  }];
+  const milestones = {
+    start: { ...profile[0], label: `共同起点 (${cfg.startWaypoint || 'START'})` },
+    accelEnd: null, crossover: null, toc: null, levelAccelEnd: null, end: null,
+  };
+
+  // Phase 1: Acceleration climb (ESF)
+  const targetCasMs = cfg.targetIasKt * CONST.KT_TO_MS;
+  if (cfg.targetIasKt > cfg.startIasKt + 0.1) {
+    let guard = 0;
+    while (hM < cruiseAltM && guard < 1800) {
+      guard++;
+      const atm = atmosphere(hM, cfg.isaDevC);
+      const mach = tas / atm.sound;
+      const curCasMs = machToCas(mach, atm.delta);
+      if (curCasMs >= targetCasMs - 0.05 || mach >= cfg.climbMach - 1e-4) break;
+      const thrust = computeClimbThrust(atm, mach, cfg);
+      const { drag } = computeDrag(mass, tas, atm, 1.0, cfg.waveDrag);
+      const excess = thrust - drag;
+      if (excess <= 0) throw new Error(`在 ${Math.round(hM / CONST.FT_TO_M)} ft 加速推力不足。`);
+      const rocMs = (excess * tas * cfg.esfAcc) / (mass * CONST.G);
+      const accMs2 = (excess * (1 - cfg.esfAcc)) / mass;
+      let dt = 1.0;
+      if (hM + rocMs * dt > cruiseAltM) dt = (cruiseAltM - hM) / rocMs;
+      const nextAtm = atmosphere(hM + rocMs * dt, cfg.isaDevC);
+      const nextCasMs = machToCas((tas + accMs2 * dt) / nextAtm.sound, nextAtm.delta);
+      if (nextCasMs > targetCasMs && nextCasMs > curCasMs) {
+        dt *= Math.max(0.05, Math.min(1, (targetCasMs - curCasMs) / (nextCasMs - curCasMs)));
+      }
+      const midTas = tas + 0.5 * accMs2 * dt;
+      const dh = rocMs * dt;
+      const ff = computeFuelFlow(thrust, midTas, cfg, false);
+      hM += dh;
+      tas += accMs2 * dt;
+      distM += Math.sqrt(Math.max(0, (midTas * dt) ** 2 - dh * dh));
+      time += dt;
+      mass -= ff * dt;
+      if (guard % 5 === 0) {
+        profile.push({
+          altFt: hM / CONST.FT_TO_M, distNm: distM / CONST.NM_TO_M, timeS: time,
+          fuelKg: cfg.initialMassKg - mass, tasKt: tas / CONST.KT_TO_MS,
+          mach: tas / atmosphere(hM, cfg.isaDevC).sound, phase: 'accel',
+        });
+      }
+    }
+    milestones.accelEnd = {
+      label: `加速完成 (${cfg.targetIasKt} KIAS)`,
+      altFt: hM / CONST.FT_TO_M, distNm: distM / CONST.NM_TO_M, timeS: time,
+      fuelKg: cfg.initialMassKg - mass, tasKt: tas / CONST.KT_TO_MS,
+      mach: tas / atmosphere(hM, cfg.isaDevC).sound, phase: 'accel',
+    };
+  }
+
+  // Phase 2 & 3: Layered energy climb
+  const crossoverM = crossoverAltitudeM(cfg.targetIasKt, cfg.climbMach);
+  while (hM < cruiseAltM - 1e-4) {
+    let nextH = Math.min(cruiseAltM, (Math.floor(hM / stepM) + 1) * stepM);
+    if (nextH - hM < 1e-3) nextH = Math.min(cruiseAltM, hM + stepM);
+    const hitsCrossover = hM < crossoverM - 0.5 && nextH > crossoverM + 0.5;
+    if (hitsCrossover) nextH = crossoverM;
+
+    const s1 = scheduleState(hM, cfg.targetIasKt, cfg.climbMach, cfg.isaDevC);
+    const s2 = scheduleState(nextH, cfg.targetIasKt, cfg.climbMach, cfg.isaDevC);
+    const sm = scheduleState(0.5 * (hM + nextH), cfg.targetIasKt, cfg.climbMach, cfg.isaDevC);
+    const dh = nextH - hM;
+    const thrust = computeClimbThrust(sm, sm.mach, cfg);
+    const ff = computeFuelFlow(thrust, sm.tas, cfg, false);
+    const specE = CONST.G * dh + 0.5 * (s2.tas * s2.tas - s1.tas * s1.tas);
+
+    let dt = 0, cosGamma = 1.0;
+    for (let i = 0; i < 3; i++) {
+      const midMass = mass - 0.5 * ff * dt;
+      const { drag } = computeDrag(midMass, sm.tas, sm, cosGamma, cfg.waveDrag);
+      const power = (thrust - drag) * sm.tas;
+      if (power <= 0) throw new Error(`在 ${Math.round(0.5 * (hM + nextH) / CONST.FT_TO_M)} ft 处剩余功率不足，无法爬升至目标高度。`);
+      dt = (midMass * specE) / power;
+      const sinG = dh / (sm.tas * dt);
+      cosGamma = Math.sqrt(Math.max(0.5, 1 - sinG * sinG));
+    }
+    const dx = Math.sqrt(Math.max(0, (sm.tas * dt) ** 2 - dh * dh));
+    hM = nextH; tas = s2.tas; distM += dx; time += dt; mass -= ff * dt;
+
+    const pt = {
+      altFt: hM / CONST.FT_TO_M, distNm: distM / CONST.NM_TO_M, timeS: time,
+      fuelKg: cfg.initialMassKg - mass, tasKt: tas / CONST.KT_TO_MS,
+      mach: s2.mach, phase: sm.isMachPhase ? 'mach' : 'cas',
+    };
+    profile.push(pt);
+    if (hitsCrossover && !milestones.crossover) {
+      milestones.crossover = { label: `IAS/Mach 转换 (${cfg.targetIasKt} kt → M${cfg.climbMach.toFixed(2)})`, ...pt };
+    }
+  }
+
+  milestones.toc = {
+    label: `爬升顶点 TOC (FL${Math.round(cfg.cruiseAltFt / 100)})`,
+    altFt: cfg.cruiseAltFt, distNm: distM / CONST.NM_TO_M, timeS: time,
+    fuelKg: cfg.initialMassKg - mass, tasKt: tas / CONST.KT_TO_MS,
+    mach: tas / atmosphere(cruiseAltM, cfg.isaDevC).sound, phase: 'toc',
+  };
+
+  // Phase 4a: Level acceleration if needed
+  const crAtm = atmosphere(cruiseAltM, cfg.isaDevC);
+  const cruiseTas = cfg.cruiseMach * crAtm.sound;
+  if (tas < cruiseTas - 0.5) {
+    while (tas < cruiseTas - 0.1) {
+      const nextV = Math.min(cruiseTas, tas + 1.0);
+      const midV = 0.5 * (tas + nextV);
+      const thrust = computeClimbThrust(crAtm, midV / crAtm.sound, cfg);
+      const { drag } = computeDrag(mass, midV, crAtm, 1.0, cfg.waveDrag);
+      if (thrust <= drag) throw new Error('到顶改平加速推力不足。');
+      const dt = (mass * (nextV - tas)) / (thrust - drag);
+      const ff = computeFuelFlow(thrust, midV, cfg, false);
+      distM += midV * dt; time += dt; mass -= ff * dt; tas = nextV;
+    }
+    milestones.levelAccelEnd = {
+      label: `改平加速完成 (M${cfg.cruiseMach.toFixed(2)})`,
+      altFt: cfg.cruiseAltFt, distNm: distM / CONST.NM_TO_M, timeS: time,
+      fuelKg: cfg.initialMassKg - mass, tasKt: tas / CONST.KT_TO_MS, mach: cfg.cruiseMach, phase: 'cruise',
+    };
+    profile.push(milestones.levelAccelEnd);
+  }
+
+  // Phase 4b: Variable-mass cruise
+  const remainingDistM = totalDistM - distM;
+  if (remainingDistM < 0) {
+    throw new Error(`共同终点距离（${cfg.routeDistanceNm.toFixed(1)} NM）小于爬升到顶所需距离（${(distM / CONST.NM_TO_M).toFixed(1)} NM），请增大沿航路距离。`);
+  }
+  const cruiseStartTime = time, cruiseStartFuel = cfg.initialMassKg - mass;
+  const cruiseStepM = 2 * CONST.NM_TO_M;
+  let covered = 0, cruiseBurn = 0, steps = 0;
+  while (covered < remainingDistM - 1e-3) {
+    const dx = Math.min(cruiseStepM, remainingDistM - covered);
+    const dt = dx / cruiseTas;
+    const ff1 = computeFuelFlow(computeDrag(mass, cruiseTas, crAtm, 1.0, cfg.waveDrag).drag, cruiseTas, cfg, true);
+    const ffMid = computeFuelFlow(computeDrag(mass - 0.5 * ff1 * dt, cruiseTas, crAtm, 1.0, cfg.waveDrag).drag, cruiseTas, cfg, true);
+    covered += dx; distM += dx; time += dt; mass -= ffMid * dt; cruiseBurn += ffMid * dt; steps++;
+    if (steps % 5 === 0 || covered >= remainingDistM - 1e-3) {
+      profile.push({
+        altFt: cfg.cruiseAltFt, distNm: distM / CONST.NM_TO_M, timeS: time,
+        fuelKg: cfg.initialMassKg - mass, tasKt: cruiseTas / CONST.KT_TO_MS, mach: cfg.cruiseMach, phase: 'cruise',
+      });
+    }
+  }
+  const cruiseTimeS = time - cruiseStartTime;
+  const avgCruiseFfKgH = cruiseTimeS > 0 ? (cruiseBurn / cruiseTimeS) * 3600 : 0;
+
+  milestones.end = {
+    label: `共同终点 (${cfg.endWaypoint || 'END'})`,
+    altFt: cfg.cruiseAltFt, distNm: cfg.routeDistanceNm, timeS: time,
+    fuelKg: cfg.initialMassKg - mass, tasKt: cruiseTas / CONST.KT_TO_MS, mach: cfg.cruiseMach, phase: 'end',
+  };
+
+  return {
+    modelVersion: 'StageA-v1.0-Physics',
+    generatedAt: new Date().toISOString(),
+    config: cfg,
+    summary: {
+      totalTimeS: time,
+      totalFuelKg: cfg.initialMassKg - mass,
+      endMassKg: mass,
+      tocDistNm: milestones.toc.distNm,
+      tocTimeS: milestones.toc.timeS,
+      tocFuelKg: milestones.toc.fuelKg,
+      crossoverAltFt: crossoverM / CONST.FT_TO_M,
+      cruiseDistNm: remainingDistM / CONST.NM_TO_M,
+      cruiseTimeS,
+      cruiseFuelKg: cfg.initialMassKg - mass - cruiseStartFuel,
+      avgCruiseFfKgH,
+    },
+    milestones,
+    profile,
+  };
+}
+
+// === UI Controller ===
+const $ = (id) => document.getElementById(id);
+let axisMode = 'dist';
+let lastResult = null;
+let statusTimer = null;
+
+function fmtMinSec(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m}m ${String(s).padStart(2, '0')}s`;
+}
+
+function showHint(text) {
+  const el = $('statusHint');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { el.hidden = true; }, 2400);
+}
+
+function readConfig() {
+  const mach = Number($('climbMach').value);
+  return {
+    aircraft: 'ToLiss A320neo V1.3.2',
+    engineId: $('engineId').value,
+    startWaypoint: $('startWaypoint').value.trim() || 'GATE1',
+    endWaypoint: $('endWaypoint').value.trim() || 'GATE2',
+    routeDistanceNm: Number($('routeDistanceNm').value),
+    startAltFt: Number($('startAltFt').value),
+    cruiseAltFt: Number($('cruiseAltFt').value),
+    startIasKt: Number($('startIasKt').value),
+    targetIasKt: Number($('targetIasKt').value),
+    climbMach: mach,
+    cruiseMach: mach,
+    initialMassKg: Number($('initialMassKg').value),
+    isaDevC: Number($('isaDevC').value),
+    esfAcc: Number($('esfAcc').value),
+    kClb: Number($('kClb').value),
+    nRho: Number($('nRho').value),
+    cf1: Number($('cf1').value) * 1e-5,
+    cf2Kt: Number($('cf2Kt').value),
+    cfCr: Number($('cfCr').value),
+    waveDrag: $('waveDrag').checked,
+  };
+}
+
+function drawChart(res) {
+  const svg = $('chart');
+  const W = 860, H = 300;
+  const pad = { l: 64, r: 28, t: 22, b: 42 };
+  const pw = W - pad.l - pad.r;
+  const ph = H - pad.t - pad.b;
+
+  const isDist = axisMode === 'dist';
+  const maxX = isDist ? res.config.routeDistanceNm : Math.ceil((res.summary.totalTimeS / 60) * 1.05);
+  const minY = Math.floor(res.config.startAltFt / 5000) * 5000;
+  const maxY = Math.ceil((res.config.cruiseAltFt + 2000) / 5000) * 5000;
+
+  const sx = (v) => pad.l + (v / maxX) * pw;
+  const sy = (alt) => pad.t + ph - ((alt - minY) / (maxY - minY)) * ph;
+
+  let html = '';
+  // Horizontal altitude grid
+  for (let alt = minY; alt <= maxY; alt += 5000) {
+    const y = sy(alt);
+    html += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#27435f" stroke-width="1"/>`;
+    html += `<text x="${pad.l - 10}" y="${y + 4}" fill="#9eb5cb" font-size="12" text-anchor="end">FL${Math.round(alt / 100)}</text>`;
+  }
+  // Vertical grid
+  const xStep = isDist ? (maxX > 400 ? 100 : 50) : (maxX > 60 ? 15 : 5);
+  for (let xVal = 0; xVal <= maxX; xVal += xStep) {
+    const x = sx(xVal);
+    html += `<line x1="${x}" y1="${pad.t}" x2="${x}" y2="${H - pad.b}" stroke="#223b54" stroke-width="1"/>`;
+    html += `<text x="${x}" y="${H - pad.b + 20}" fill="#9eb5cb" font-size="12" text-anchor="middle">${xVal}</text>`;
+  }
+  html += `<text x="${pad.l + pw / 2}" y="${H - 6}" fill="#c8d8e8" font-size="12" text-anchor="middle">${isDist ? '距共同起点水平距离 (NM)' : '累计飞行时间 (min)'}</text>`;
+
+  // Trajectory polyline
+  const pts = res.profile
+    .map((p) => `${sx(isDist ? p.distNm : p.timeS / 60).toFixed(1)},${sy(p.altFt).toFixed(1)}`)
+    .join(' ');
+  html += `<polyline points="${pts}" fill="none" stroke="#74d7fa" stroke-width="3" stroke-linejoin="round"/>`;
+
+  // Crossover marker
+  if (res.milestones.crossover) {
+    const m = res.milestones.crossover;
+    const cx = sx(isDist ? m.distNm : m.timeS / 60);
+    const cy = sy(m.altFt);
+    html += `<circle cx="${cx}" cy="${cy}" r="5" fill="#a7e8b2" stroke="#152b44" stroke-width="2"/>`;
+    html += `<text x="${cx + 8}" y="${cy + 14}" fill="#a7e8b2" font-size="11">转换 FL${Math.round(m.altFt / 100)}</text>`;
+  }
+
+  // TOC diamond marker
+  const toc = res.milestones.toc;
+  const tx = sx(isDist ? toc.distNm : toc.timeS / 60);
+  const ty = sy(toc.altFt);
+  html += `<line x1="${tx}" y1="${ty}" x2="${tx}" y2="${H - pad.b}" stroke="#ffb35c" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>`;
+  html += `<polygon points="${tx},${ty - 7} ${tx + 7},${ty} ${tx},${ty + 7} ${tx - 7},${ty}" fill="#ffb35c" stroke="#152b44" stroke-width="1.5"/>`;
+  const tocLabel = isDist ? `TOC ${toc.distNm.toFixed(1)} NM` : `TOC ${fmtMinSec(toc.timeS)}`;
+  html += `<text x="${Math.min(W - pad.r - 85, tx + 10)}" y="${ty - 9}" fill="#ffcf8c" font-size="12" font-weight="600">${tocLabel}</text>`;
+
+  // Start & End dots
+  const end = res.milestones.end;
+  const ex = sx(isDist ? end.distNm : end.timeS / 60);
+  const ey = sy(end.altFt);
+  html += `<circle cx="${sx(0)}" cy="${sy(res.config.startAltFt)}" r="4.5" fill="#ffffff"/>`;
+  html += `<circle cx="${ex}" cy="${ey}" r="4.5" fill="#ffffff"/>`;
+  html += `<text x="${ex - 6}" y="${ey + 18}" fill="#e2edf7" font-size="11" text-anchor="end">${res.config.endWaypoint}</text>`;
+
+  svg.innerHTML = html;
+  $('legendMeta').textContent = `${res.config.targetIasKt} KIAS / M${res.config.climbMach.toFixed(2)} · ${(res.config.initialMassKg / 1000).toFixed(1)} t · ${res.config.engineId}`;
+}
+
+function renderResult(res) {
+  lastResult = res;
+  const s = res.summary;
+  $('kpiTotalTime').textContent = fmtMinSec(s.totalTimeS);
+  $('kpiTotalTimeSub').textContent = `${s.totalTimeS.toFixed(1)} s · 至 ${res.config.endWaypoint}`;
+
+  $('kpiTotalFuel').textContent = `${s.totalFuelKg.toFixed(1)} kg`;
+  $('kpiTotalFuelSub').textContent = `终点质量 ${Math.round(s.endMassKg).toLocaleString()} kg`;
+
+  $('kpiTocDist').textContent = `${s.tocDistNm.toFixed(1)} NM`;
+  $('kpiTocSub').textContent = `${fmtMinSec(s.tocTimeS)} · ${s.tocFuelKg.toFixed(1)} kg`;
+
+  $('kpiCruiseDist').textContent = `${s.cruiseDistNm.toFixed(1)} NM`;
+  $('kpiCruiseSub').textContent = `${s.cruiseFuelKg.toFixed(1)} kg · ${Math.round(s.avgCruiseFfKgH)} kg/h`;
+
+  drawChart(res);
+
+  const ordered = [
+    res.milestones.start,
+    res.milestones.accelEnd,
+    res.milestones.crossover,
+    res.milestones.toc,
+    res.milestones.levelAccelEnd,
+    res.milestones.end,
+  ].filter(Boolean);
+
+  $('milestoneRows').innerHTML = ordered
+    .map(
+      (m) => `<tr>
+        <td>${m.label}</td>
+        <td>${Math.round(m.altFt).toLocaleString()}</td>
+        <td>${m.distNm.toFixed(1)}</td>
+        <td>${fmtMinSec(m.timeS)}</td>
+        <td>${m.fuelKg.toFixed(1)}</td>
+        <td>${Math.round(m.tasKt)} kt / M${m.mach.toFixed(2)}</td>
+      </tr>`
+    )
+    .join('');
+}
+
+function executeCalculate(silent = false) {
+  const errBox = $('errorBox');
+  try {
+    const cfg = readConfig();
+    const res = runPrediction(cfg);
+    errBox.hidden = true;
+    renderResult(res);
+    $('calculateBtn').classList.remove('dirty');
+    if (!silent) showHint('计算完成');
+  } catch (err) {
+    errBox.textContent = err.message || String(err);
+    errBox.hidden = false;
+  }
+}
+
+// Engine preset auto-fills calibration priors
+$('engineId').addEventListener('change', () => {
+  const p = ENGINE_PRESETS[$('engineId').value];
+  if (p) {
+    $('kClb').value = p.kClb;
+    $('nRho').value = p.nRho;
+    $('cf1').value = (p.cf1 * 1e5).toFixed(2);
+    $('cf2Kt').value = p.cf2Kt;
+    $('cfCr').value = p.cfCr;
+  }
+  $('calculateBtn').classList.add('dirty');
+});
+
+// Mark dirty when any input changes
+document.querySelectorAll('aside input, aside select').forEach((el) => {
+  el.addEventListener('input', () => $('calculateBtn').classList.add('dirty'));
+});
+
+$('calcDistBtn').addEventListener('click', () => {
+  const lat1 = Number($('startLat').value), lon1 = Number($('startLon').value);
+  const lat2 = Number($('endLat').value), lon2 = Number($('endLon').value);
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite) || ($('startLat').value === '' || $('endLat').value === '')) {
+    showHint('请先填全起终点经纬度');
+    return;
+  }
+  const dist = haversineNm(lat1, lon1, lat2, lon2);
+  $('routeDistanceNm').value = dist.toFixed(1);
+  $('calculateBtn').classList.add('dirty');
+  showHint(`已填入大圆距离 ${dist.toFixed(1)} NM`);
+});
+
+$('axisDist').addEventListener('click', () => {
+  axisMode = 'dist';
+  $('axisDist').setAttribute('aria-pressed', 'true');
+  $('axisTime').setAttribute('aria-pressed', 'false');
+  if (lastResult) drawChart(lastResult);
+});
+
+$('axisTime').addEventListener('click', () => {
+  axisMode = 'time';
+  $('axisTime').setAttribute('aria-pressed', 'true');
+  $('axisDist').setAttribute('aria-pressed', 'false');
+  if (lastResult) drawChart(lastResult);
+});
+
+$('calculateBtn').addEventListener('click', () => executeCalculate(false));
+
+$('exportBtn').addEventListener('click', () => {
+  if (!lastResult) return;
+  const payload = {
+    modelVersion: lastResult.modelVersion,
+    generatedAt: lastResult.generatedAt,
+    config: lastResult.config,
+    summary: lastResult.summary,
+    milestones: lastResult.milestones,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const tag = `${lastResult.config.startWaypoint}_${lastResult.config.endWaypoint}_${lastResult.config.targetIasKt}kt`;
+  a.href = URL.createObjectURL(blob);
+  a.download = `stageA_prediction_${tag}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showHint('已导出预测 JSON');
+});
+
+// Initial baseline render
+executeCalculate(true);
+</script>
+</body>
+</html>

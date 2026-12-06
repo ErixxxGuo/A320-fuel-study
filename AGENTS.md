@@ -2,6 +2,7 @@
 
 - 工作开始时读取 `ai_memory/项目记忆.md`。
 - `docs/` 保存研究方案、建模与数据依据、文献。`experiments/` 保存每轮实验的配置、预测和对比表。
+- `paper/` 保存 EPQ 论文正文草稿、文献综述与参考文献笔记。
 - `software/recorder/` 保存 X-Plane 记录器、测试及 `recordings/` 原始采样数据。记录器的运行和测试命令在此目录执行。
 - `software/predictor/` 是 Stage A 预测工具入口，`software/demo/` 是导师用双语演示。
 - `logs/` 保存 EPQ 过程日志及必要的早期需求、Prompt 和旧稿。
