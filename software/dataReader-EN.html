@@ -1,0 +1,3090 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ImPtJhdWidjfqXOxyDbUKXq0N4a6weI0otddZVdES44=' 'sha256-V6pX/2uP1dbLMlsWnIkAV6SrI39YBCchSVYieCVAI00=' 'sha256-QYdMW3XDA1J3CAhg51yyTBQVU1K2OzcYwbdiFmCDCgA=' 'sha256-iTQrUjJJEOvNu+zaxYu2CHasUsOpClWrLBgmDTZxLSk=' 'sha256-+/eoFTyFcbIzQqfFmkTYquaNyh/GkS2BrvvfV+OC3As=' 'sha256-3c3YHhw1yd1I4DjA/d4w4a9pW9QO+/q60p8ho09pWXg='; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>dataReader | Flight data analysis</title>
+  <style>:root {
+  color-scheme: light;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+
+  --ink: #0f1d2e;
+  --ink-2: #2d4056;
+  --muted: #5c7084;
+  --subtle: #7d8fa2;
+
+  --surface: #f2f5f9;
+  --paper: #ffffff;
+  --paper-soft: #f8fafc;
+  --paper-muted: #edf1f6;
+
+  --line: #dbe3ec;
+  --line-strong: #c2cedb;
+
+  --accent: #1a56db;
+  --accent-hover: #1344b3;
+  --accent-soft: #eef4ff;
+  --accent-border: #b4cdfa;
+
+  --ok: #136f4a;
+  --ok-bg: #eaf7f1;
+  --ok-border: #b6e3ce;
+
+  --warn: #9a5209;
+  --warn-bg: #fef6e7;
+  --warn-border: #f3d299;
+
+  --bad: #b42318;
+  --bad-bg: #fef1f0;
+  --bad-border: #f5c2be;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(15, 29, 46, 0.04), 0 6px 18px rgba(15, 29, 46, 0.04);
+  --shadow-pop: 0 10px 28px rgba(15, 29, 46, 0.18);
+
+  color: var(--ink);
+  background: var(--surface);
+  font: 14.5px/1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+h2 { font-size: 1.15rem; font-weight: 700; line-height: 1.3; }
+h3 { font-size: 0.96rem; font-weight: 650; line-height: 1.35; }
+.muted { color: var(--muted); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.frame {
+  max-width: 1520px;
+  margin-inline: auto;
+  padding-inline: clamp(14px, 2.8vw, 40px);
+}
+main { padding-bottom: 2.5rem; }
+
+
+.masthead {
+  background: linear-gradient(180deg, #101e31 0%, #15263d 100%);
+  color: #f8fafc;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mast-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 54px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.brand h1 {
+  color: #ffffff;
+  font-size: 1.28rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+.brand-sub {
+  color: #b7c8dd;
+  font-size: 0.84rem;
+  font-weight: 500;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  padding-left: 0.85rem;
+}
+.mast-meta {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: #cfe0f5;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+
+.intake {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  margin-block: 0.9rem 1rem;
+  padding: 0.72rem 1.05rem;
+  background: var(--paper);
+  border: 1.5px dashed #9bb0c7;
+  border-radius: var(--radius-md);
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.intake.has-data {
+  border-style: solid;
+  border-color: var(--line);
+  box-shadow: 0 1px 2px rgba(15, 29, 46, 0.03);
+}
+.intake.drag {
+  background: var(--accent-soft);
+  border-style: dashed;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(26, 86, 219, 0.12);
+}
+.intake-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+  min-width: 0;
+}
+#batch {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 680;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#message {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+#message:empty { display: none; }
+
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+button, input:not([type=checkbox]), select, textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  padding: 0.38rem 0.68rem;
+  font-size: 0.89rem;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+button, select { min-height: 36px; }
+button {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+button:hover:not(:disabled) {
+  background: var(--paper-soft);
+  border-color: #8ea2b8;
+  color: var(--ink);
+}
+button:disabled {
+  color: #8a99aa;
+  background: #eff2f6;
+  border-color: #dbe2ea;
+  cursor: default;
+}
+button.primary {
+  color: #ffffff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #ffffff;
+}
+input:not([type=checkbox]):hover, select:hover, textarea:hover {
+  border-color: #93a7be;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input[type=checkbox] {
+  accent-color: var(--accent);
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.83rem;
+  font-weight: 550;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.field-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  line-height: 1.4;
+}
+label:has(> .field-title > .help) .field-title { gap: 0; }
+textarea { resize: vertical; min-height: 4.2rem; }
+
+
+.workspace {
+  display: grid;
+  grid-template-columns: clamp(276px, 24.5%, 348px) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+
+.segment-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-soft);
+  border-inline-end: 1px solid var(--line);
+}
+.segment-header {
+  padding: 0.95rem 1rem 0.78rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.segment-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.count-pill {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+  background: var(--paper-muted);
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.count-pill:empty { display: none; }
+#file-choice { margin-top: 0.65rem; }
+#active-file { width: 100%; }
+
+.segment-list {
+  max-height: clamp(380px, 56vh, 620px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0.68rem;
+}
+.segment-empty {
+  color: var(--muted);
+  font-size: 0.88rem;
+  padding: 1rem 0.45rem;
+  text-align: center;
+}
+
+.segment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-inline-start: 3.5px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 0.58rem 0.62rem 0.56rem 0.7rem;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+.segment-item + .segment-item { margin-top: 0.5rem; }
+.segment-item:hover:not(.selected):not(.excluded) {
+  border-color: var(--line-strong);
+  box-shadow: 0 2px 6px rgba(15, 29, 46, 0.04);
+}
+.segment-item.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  border-inline-start-color: var(--accent);
+  box-shadow: 0 2px 10px rgba(26, 86, 219, 0.08);
+}
+.segment-item.excluded {
+  background: #edf0f3;
+  border-color: #d2d9e1;
+  border-inline-start-color: #9aa6b5;
+  color: #556270;
+}
+.segment-item.excluded.selected {
+  border-inline-start-color: #5b6878;
+}
+
+button.segment-card {
+  display: grid;
+  gap: 0.22rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  text-align: left;
+  width: 100%;
+}
+button.segment-card:hover {
+  background: transparent;
+  border-color: transparent;
+}
+.segment-name {
+  display: flex;
+  align-items: center;
+  gap: 0.46rem;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 680;
+  color: var(--ink);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.segment-item.excluded .segment-name {
+  color: #556270;
+  text-decoration: line-through;
+  text-decoration-color: rgba(85, 98, 112, 0.45);
+}
+.segment-swatch {
+  width: 0.64rem;
+  height: 0.64rem;
+  flex: none;
+}
+.segment-range {
+  display: block;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.segment-telemetry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.08rem 0.3rem;
+  font-size: 0.77rem;
+  color: var(--ink-2);
+}
+.segment-item.excluded .segment-telemetry { color: #667382; }
+.seg-dur { font-weight: 600; white-space: nowrap; }
+.seg-sep { color: var(--subtle); }
+.seg-alt { white-space: nowrap; }
+.segment-lines {
+  font-size: 0.74rem;
+  color: var(--subtle);
+}
+
+.segment-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.36rem;
+  flex-wrap: wrap;
+  padding-top: 0.34rem;
+  border-top: 1px dashed var(--line);
+}
+.segment-tags {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex-wrap: wrap;
+  margin-inline-end: auto;
+}
+button.segment-action {
+  min-height: 26px;
+  padding: 0.14rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line);
+  white-space: nowrap;
+}
+button.segment-action:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+button.segment-edit {
+  color: var(--ink-2);
+}
+button.segment-edit:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.segment-item.selected button.segment-action {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: var(--accent-border);
+}
+
+.segment-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--ink-2);
+  background: var(--paper-muted);
+  border-radius: 999px;
+  padding: 0.1rem 0.46rem;
+  line-height: 1.4;
+}
+
+.segment-state, .review-label {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  font-size: 0.75rem;
+  font-weight: 620;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+.segment-state {
+  color: var(--muted);
+  background: var(--paper-muted);
+}
+.segment-state.state-valid {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.segment-state.state-recommended {
+  color: var(--accent);
+  background: #e6effe;
+}
+.segment-state.state-excluded {
+  color: #556270;
+  background: #dfe5ec;
+}
+.review-label, .review-label.state-warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+
+
+.profile-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding: 0.9rem 1.15rem 0.72rem;
+  border-bottom: 1px solid var(--line);
+}
+.chart-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+.chart-header p {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.chart-actions select {
+  background: var(--paper-soft);
+  border-color: var(--line);
+  font-weight: 550;
+}
+.chart-actions select:hover {
+  background: var(--paper);
+  border-color: var(--line-strong);
+}
+
+.plot {
+  position: relative;
+  min-width: 0;
+  padding: 0.45rem 0.6rem 0.25rem;
+}
+.plot canvas {
+  display: block;
+  width: 100%;
+  height: clamp(335px, 50vh, 520px);
+}
+.plot-side {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  margin-top: auto;
+  padding: 0.56rem 1.15rem;
+  border-top: 1px solid var(--line);
+  background: var(--paper-soft);
+}
+.plot-side:has(#profile-detail:empty):has(#overlay[hidden]) { display: none; }
+.plot-side details { margin: 0; padding: 0; border: 0; }
+.plot-side summary { font-size: 0.85rem; padding: 0.15rem 0; }
+
+.profile-detail {
+  display: flex;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.detail-range {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.detail-pill {
+  display: inline-flex;
+  align-items: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.79rem;
+  color: var(--ink-2);
+}
+.detail-pill.detail-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+.detail-note {
+  font-size: 0.81rem;
+  color: var(--muted);
+}
+
+.legend {
+  max-height: 160px;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.36rem;
+  padding: 0.4rem 0.15rem 0.35rem;
+}
+.legend .check { overflow-wrap: anywhere; font-size: 0.84rem; }
+.swatch, .swatch canvas { display: block; width: 20px; height: 8px; flex: none; }
+
+.tooltip {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.85rem;
+  max-width: min(320px, 86%);
+  pointer-events: none;
+  padding: 0.58rem 0.78rem;
+  border-radius: var(--radius-sm);
+  color: #f8fafc;
+  background: rgba(15, 29, 46, 0.94);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-mono);
+  font-size: 0.79rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+
+#work-pages {
+  margin-top: 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  background: var(--paper-soft);
+  border-bottom: 1px solid var(--line);
+  padding-inline: 0.85rem;
+}
+.page-tabs button {
+  border: 0;
+  border-bottom: 2.5px solid transparent;
+  border-radius: 0;
+  padding: 0.72rem 0.95rem 0.62rem;
+  background: transparent;
+  min-height: 44px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.page-tabs button:hover:not([aria-selected=true]) {
+  color: var(--ink);
+  background: rgba(15, 29, 46, 0.03);
+}
+.page-tabs button[aria-selected=true] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  background: var(--paper);
+}
+.page-tabs button:focus-visible { outline-offset: -3px; }
+
+.page { padding: 1.15rem 1.3rem 1.35rem; }
+.page p { color: var(--muted); }
+.page-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.9rem;
+}
+.page-intro p { font-size: 0.86rem; }
+.editor-head {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+
+.result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.85rem;
+}
+.run-heading {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.84rem;
+  font-weight: 640;
+  padding: 0.24rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.run-heading.status-valid {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+}
+.run-heading.status-warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.run-heading.status-bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad-border);
+}
+.run-heading.status-muted {
+  color: var(--muted);
+  background: var(--paper-muted);
+  border-color: var(--line);
+}
+
+.result-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.15rem 0 0.95rem;
+}
+.metric-card {
+  padding: 0.78rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-soft);
+}
+.metric-card.metric-primary {
+  background: linear-gradient(180deg, #f5f9ff 0%, #eef4ff 100%);
+  border-color: var(--accent-border);
+}
+.metric-card span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.79rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin-bottom: 0.24rem;
+}
+.metric-card.metric-primary span { color: #2b54a8; }
+.metric-card strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: clamp(1.06rem, 1.9vw, 1.42rem);
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.metric-card.metric-primary strong { color: #0e3a96; }
+
+.result-callout {
+  margin-bottom: 0.85rem;
+  padding: 0.68rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--warn-border);
+  border-inline-start: 3.5px solid #d4801c;
+  background: var(--warn-bg);
+}
+.result-callout.callout-info {
+  border-color: var(--accent-border);
+  border-inline-start-color: var(--accent);
+  background: var(--accent-soft);
+}
+.result-callout p {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.result-callout p + p { margin-top: 0.28rem; }
+
+
+details {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.55rem;
+}
+.section-block {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+}
+.sub-block { margin-top: 0.85rem; }
+.sub-block h3 { margin-bottom: 0.4rem; color: var(--ink-2); }
+summary {
+  cursor: pointer;
+  padding: 0.22rem 0;
+  font-family: var(--font-display);
+  font-size: 0.93rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+summary:hover { color: var(--accent-hover); }
+details > button, .pareto-actions { margin-block: 0.5rem; }
+
+
+.scroll {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin: 0.5rem 0 0.75rem;
+  background: var(--paper);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+th, td {
+  padding: 0.5rem 0.72rem;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+th {
+  white-space: nowrap;
+  font-size: 0.79rem;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--paper-soft);
+}
+td {
+  font-size: 0.86rem;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+}
+tbody tr:hover td { background: #f8fbff; }
+tbody tr:last-child td { border-bottom: 0; }
+
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+.fact-item {
+  padding: 0.52rem 0.72rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-soft);
+}
+.fact-label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-bottom: 0.14rem;
+}
+.fact-value {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 620;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+
+.export-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.export-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper-soft);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.export-card:hover {
+  border-color: var(--line-strong);
+  background: var(--paper);
+}
+.export-card h3 { margin-top: 0.28rem; }
+.export-card p { font-size: 0.83rem; margin-top: 0.16rem; }
+.export-card button { flex: none; }
+.file-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ok);
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  padding: 0.08rem 0.42rem;
+  border-radius: 4px;
+}
+.file-badge-json {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+
+.form-grid, .setting-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  align-items: end;
+  gap: 0.75rem 0.9rem;
+  margin-block: 0.65rem 0.9rem;
+}
+.form-grid input:not([type=checkbox]),
+.form-grid select,
+.form-grid textarea,
+.setting-form input:not([type=checkbox]),
+.setting-form select {
+  width: 100%;
+}
+.full { grid-column: 1 / -1; }
+.setting-form .setting-actions { margin-top: 0.15rem; }
+.setting-form .setting-actions button { min-width: 9.5rem; }
+.edit-tools .actions { align-items: end; margin-top: 0.45rem; }
+.mapping-pair {
+  display: grid;
+  gap: 0.42rem;
+  padding: 0.62rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-soft);
+}
+[role=alert] {
+  color: var(--bad);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+[role=alert]:empty { display: none; }
+
+
+.help {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-start: 0.34rem;
+}
+button.help-trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 1.28rem;
+  height: 1.28rem;
+  min-height: 1.28rem;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0.73rem;
+  font-weight: 700;
+  line-height: 1;
+  color: currentColor;
+  background: rgba(255, 255, 255, 0.7);
+  border-color: currentColor;
+  opacity: 0.78;
+}
+button.help-trigger:hover { opacity: 1; }
+.help-bubble {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 0.45rem);
+  right: -0.7rem;
+  width: min(19.5rem, calc(100vw - 2rem));
+  padding: 0.62rem 0.78rem;
+  border-radius: var(--radius-sm);
+  color: #f8fafc;
+  background: rgba(15, 29, 46, 0.96);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+  font-size: 0.83rem;
+  font-weight: 450;
+  line-height: 1.5;
+  white-space: pre-line;
+  text-align: left;
+}
+.segment-list .help-bubble { position: fixed; inset: auto auto 1rem 1rem; }
+.help:hover .help-bubble,
+.help:focus-within .help-bubble,
+.help.help-open .help-bubble { display: block; }
+.help.help-dismissed .help-bubble { display: none; }
+.help-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  height: 0.5rem;
+}
+
+
+@media (max-width: 900px) {
+  .result-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .export-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .mast-meta { display: none; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .segment-panel { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .segment-list { max-height: 270px; }
+  .plot canvas { height: 320px; }
+  .chart-header { padding: 0.8rem 0.85rem 0.68rem; }
+  .chart-actions button, .chart-actions select { font-size: 0.84rem; }
+  .page-tabs { padding-inline: 0.4rem; }
+  .page-tabs button { padding-inline: 0.62rem; font-size: 0.85rem; }
+  .page { padding: 0.9rem 0.85rem 1.1rem; }
+  .help-bubble, .segment-list .help-bubble {
+    position: fixed;
+    inset: auto 0.75rem 0.75rem;
+    width: auto;
+  }
+}
+
+.segment-footer,.segment-title-row,.segment-tags{flex-wrap:wrap}.segment-footer{row-gap:5px}.segment-name{overflow-wrap:anywhere}button{height:auto;white-space:normal}.segment-action,.segment-edit{white-space:nowrap}</style>
+  
+  
+  
+  
+  
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame mast-row">
+      <div class="brand">
+        <h1>dataReader</h1>
+        <span class="brand-sub">A320neo climb study</span>
+      </div>
+      <span id="mast-meta" class="mast-meta">X‑Plane 12 Data Output</span>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="drop" class="intake" aria-label="Import flight logs">
+      <div class="intake-copy">
+        <strong id="batch" aria-live="polite">Drop X‑Plane data.txt here</strong>
+        <p id="message" role="status"></p>
+      </div>
+      <div class="actions intake-actions">
+        <button type="button" id="sample">Load example</button>
+        <button type="button" id="pick" class="primary">Choose files</button>
+        <input type="file" id="files" accept=".txt,text/plain,text/*" multiple hidden>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside id="segments" class="segment-panel" aria-labelledby="segments-title">
+        <div class="segment-header">
+          <div class="segment-title-row">
+            <h2 id="segments-title">Flight segments</h2>
+            <p id="segment-count" class="count-pill"></p>
+          </div>
+          <label id="file-choice" hidden>Current file<select id="active-file"></select></label>
+        </div>
+        <div id="segment-list" class="segment-list"></div>
+        <p id="segment-feedback" class="sr-only" role="status"></p>
+      </aside>
+
+      <section id="profile" class="profile-panel" aria-labelledby="profile-title">
+        <div class="chart-header">
+          <div class="chart-heading">
+            <h2 id="profile-title">Climb profile</h2>
+            <p id="profile-description"></p>
+          </div>
+          <div class="actions chart-actions">
+            <label><span class="sr-only">View</span><select id="plot-scope">
+              <option value="all">All included segments</option>
+              <option value="selected">Selected segment</option>
+              <option value="compare">Compare segments</option>
+            </select></label>
+            <label><span class="sr-only">Chart type</span><select id="chart-mode"></select></label>
+            <button type="button" id="plot-png">Export PNG</button>
+          </div>
+        </div>
+        <div class="plot">
+          <canvas id="flight-chart" aria-label="Flight profile" role="img"></canvas>
+          <output id="flight-hover" class="tooltip" hidden></output>
+        </div>
+        <div class="plot-side">
+          <div id="profile-detail" class="profile-detail"></div>
+          <details id="overlay"><summary>Comparison settings</summary>
+            <div id="visibility" class="legend"></div>
+            <label class="check"><input type="checkbox" id="align">Align at start altitude</label>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <section id="work-pages" aria-label="Analysis and data" hidden>
+      <div class="page-tabs" role="tablist" aria-label="Sections">
+        <button type="button" id="tab-results" role="tab" aria-selected="true" aria-controls="results">Climb results</button>
+        <button type="button" id="tab-segment-options" role="tab" aria-selected="false" aria-controls="segment-options" tabindex="-1">Segments and trials</button>
+        <button type="button" id="tab-calibration" role="tab" aria-selected="false" aria-controls="calibration" tabindex="-1">Analysis settings</button>
+        <button type="button" id="tab-source" role="tab" aria-selected="false" aria-controls="source" tabindex="-1">Raw data</button>
+        <button type="button" id="tab-export" role="tab" aria-selected="false" aria-controls="export" tabindex="-1">Export</button>
+      </div>
+
+      <section id="results" class="page" role="tabpanel" aria-labelledby="tab-results">
+        <div id="run-results"></div>
+        <details id="batch-results" class="section-block"><summary>Compare trials</summary>
+          <div class="sub-block"><h3>Valid trials</h3><div id="included-results"></div></div>
+          <div class="sub-block"><h3>Summary by speed</h3><div id="summary-results"></div></div>
+          <details id="pareto-panel" class="sub-block"><summary>Time vs fuel: Pareto frontier</summary>
+            <div class="actions pareto-actions"><button type="button" id="pareto-png">Export PNG</button></div>
+            <div class="plot"><canvas id="pareto-chart" aria-label="Time and fuel Pareto chart" role="img"></canvas><output id="pareto-hover" class="tooltip" hidden></output></div>
+            <p id="pareto-note" class="muted"></p>
+          </details>
+        </details>
+      </section>
+
+      <section id="segment-options" class="page" role="tabpanel" aria-labelledby="tab-segment-options" hidden>
+        <div id="segment-editor"></div>
+      </section>
+
+      <section id="calibration" class="page" role="tabpanel" aria-labelledby="tab-calibration" hidden>
+        <div class="page-intro">
+          <h2>Altitude and units</h2>
+          <p class="muted">Set the altitude range, altitude source, fuel conversion factor and tolerance for the fuel cross-check.</p>
+        </div>
+        <form id="settings" class="setting-form"></form>
+      </section>
+
+      <section id="source" class="page" role="tabpanel" aria-labelledby="tab-source" hidden>
+        <div class="page-intro">
+          <h2>File overview</h2>
+          <p class="muted">Review row counts, parsing errors and column mappings.</p>
+        </div>
+        <div id="file-facts" class="facts"></div>
+        <details id="warning-panel" class="section-block"><summary id="warning-title">Parsing warnings</summary>
+          <button type="button" id="warning-download">Download flagged rows TXT</button><div id="warnings"></div>
+        </details>
+        <details class="section-block"><summary>Source columns and field mapping</summary><div id="preview"></div><div id="mapping"></div></details>
+        <details class="section-block"><summary>Activity log</summary><div id="history"></div></details>
+      </section>
+
+      <section id="export" class="page" role="tabpanel" aria-labelledby="tab-export" hidden>
+        <div class="page-intro">
+          <h2>Export data and records</h2>
+          <p class="muted">CSV files include a UTF‑8 BOM and can be opened in Excel, Python or R.</p>
+        </div>
+        <div id="exports" class="export-list">
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>Raw samples CSV</h3><p>All readings with source line numbers, including excluded segments.</p></div><button type="button" data-export="raw">Download CSV</button></div>
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>Climb intervals CSV</h3><p>Trial labels, boundary lines, climb time and fuel used.</p></div><button type="button" data-export="runs">Download CSV</button></div>
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>Trial summary CSV</h3><p>Group means by speed and differences from 300 KIAS .</p></div><button type="button" data-export="summary">Download CSV</button></div>
+          <div class="export-card"><div><span class="file-badge file-badge-json">JSON</span><h3>Metadata JSON</h3><p>Field mappings, segmentation settings, reasons for exclusion and activity log.</p></div><button type="button" data-export="meta">Download JSON</button></div>
+        </div>
+      </section>
+    </section>
+  </main>
+<script>(function (root) {
+  'use strict'
+
+  const fields = {
+    clock: ['Real time', 's', ['real,time', 'real,s']],
+    sim: ['Simulation time', 's', ['totl,time', 'sim,s', 'sim_time,s']],
+    flight: ['Flight timer', 's', ['missn,time', 'flight_time,s']],
+    timer: ['Timer', 's', ['timer,time']],
+    pressure: ['Pressure altitude', 'ft', ['p-alt,ftmsl', 'pressure_altitude,ft', 'pressure_altitude,m']],
+    msl: ['MSL altitude', 'ft', ['cg,ftmsl', 'altitude,ftmsl', 'altitude,mmsl']],
+    custom: ['Custom altitude', 'ft', []],
+    ias: ['IAS', 'kt', ['vind,kias', 'ias,kt']],
+    tas: ['TAS', 'kt', ['vtrue,ktas', 'tas,kt']],
+    mach: ['Mach', '1', ['mach,ratio', 'mach,1']],
+    vvi: ['Vertical speed', 'ft/min', ['vvi,fpm', 'vvi,ft/min']],
+    fuel: ['Fuel remaining', 'kg', ['fuel,lb', 'fuel,kg']],
+    mass: ['Gross mass', 'kg', ['total,lb', 'total,kg']],
+    ff1: ['Engine 1 fuel flow', 'kg/h', ['ff__1,gal/h', 'ff__1,lb/h', 'ff__1,kg/h', 'ff__1,kg/s']],
+    ff2: ['Engine 2 fuel flow', 'kg/h', ['ff__2,gal/h', 'ff__2,lb/h', 'ff__2,kg/h', 'ff__2,kg/s']],
+    ffTotal: ['Total fuel flow', 'kg/h', ['ff_total,kg/h', 'ff_total,lb/h', 'ff_total,gal/h', 'ff_total,kg/s']],
+    lat: ['Latitude', '°', ['lat,deg']],
+    lon: ['Longitude', '°', ['lon,deg']],
+  }
+
+  const units = {
+    clock: ['s', 'h', 'ms'], sim: ['s', 'h', 'ms'], flight: ['s', 'h', 'ms'], timer: ['s', 'h', 'ms'],
+    pressure: ['ft', 'm'], msl: ['ft', 'm'], custom: ['ft', 'm'],
+    ias: ['kt', 'm/s'], tas: ['kt', 'm/s'], mach: ['1'], vvi: ['ft/min', 'm/s'],
+    fuel: ['kg', 'lb'], mass: ['kg', 'lb'], lat: ['°'], lon: ['°'],
+    ff1: ['kg/h', 'kg/s', 'lb/h', 'gal/h', 'L/h'],
+    ff2: ['kg/h', 'kg/s', 'lb/h', 'gal/h', 'L/h'],
+    ffTotal: ['kg/h', 'kg/s', 'lb/h', 'gal/h', 'L/h'],
+  }
+
+  const canonical = value => value.trim().toLowerCase().split(',').map(part => part.trim().replace(/^_+/, '')).join(',')
+  const sourceUnit = alias => ({
+    time: 's', ftmsl: 'ft', mmsl: 'm', kias: 'kt', ktas: 'kt', fpm: 'ft/min', ratio: '1', deg: '°',
+  })[alias.split(',')[1]] ?? alias.split(',')[1]
+
+  function defaultMapping(columns) {
+    return Object.fromEntries(Object.entries(fields).map(([key, [, unit, aliases]]) => {
+      for (const alias of aliases) {
+        const matches = columns.filter(column => canonical(column.name) === alias)
+        if (matches.length === 1) return [key, { column: matches[0].id, unit: sourceUnit(alias) }]
+      }
+      return [key, { column: '', unit }]
+    }))
+  }
+
+  function convert(value, unit, metric, kgPerGallon) {
+    if (!Number.isFinite(value)) return null
+    const factor = {
+      lb: 0.45359237, 'lb/h': 0.45359237, 'kg/s': 3600, m: 1 / 0.3048,
+      h: 3600, ms: 0.001, 'm/s': metric === 'ft/min' ? 60 / 0.3048 : 3600 / 1852,
+      'gal/h': kgPerGallon, 'L/h': kgPerGallon / 3.785411784,
+    }[unit] ?? 1
+    if (['gal/h', 'L/h'].includes(unit) && !(kgPerGallon > 0)) return null
+    return Number.isFinite(value * factor) ? value * factor : null
+  }
+
+  function project(file, mapping, settings) {
+    const mapped = new Set(Object.values(mapping).map(item => item.column).filter(Boolean))
+    const indexes = file.blocks.map(block => new Map(block.columns.map((column, index) => [column.id, index])))
+    return file.rows.map(row => {
+      const values = {}
+      const source = {}
+      for (const [key, [, metric]] of Object.entries(fields)) {
+        const entry = mapping[key]
+        const index = indexes[row.block].get(entry?.column)
+        const value = index === undefined ? null : row.cells[index]
+        source[key] = { name: index === undefined ? null : file.blocks[row.block].columns[index].name,
+          raw: index === undefined ? null : row.rawCells[index], value, unit: entry?.unit ?? null }
+        values[key] = convert(value, entry?.unit, metric, settings.kgPerGallon)
+      }
+      values.flow = values.ffTotal ?? (
+        Number.isFinite(values.ff1) && Number.isFinite(values.ff2) ? values.ff1 + values.ff2 : null)
+      return { ...row, ...values, source, unknown: file.blocks[row.block].columns.flatMap((column, index) =>
+        mapped.has(column.id) ? [] : [{ field: column.name, occurrence: column.occurrence, value: row.rawCells[index] }]),
+      }
+    })
+  }
+
+  const api = { VERSION: '1.0.0', fields, units, defaultMapping, convert, project }
+  if (typeof module === 'object') module.exports = api
+  else root.DataReaderFields = api
+})(globalThis)
+</script>
+<script>(function (root) {
+  'use strict'
+
+  const Fields = typeof module === 'object' ? require('./fields.js') : root.DataReaderFields
+  const statuses = {
+    valid: 'Valid', incomplete: 'Incomplete', missing_data: 'Missing data', time_reset: 'Time reset',
+    large_gap: 'Sampling gap too long', altitude_boundary_missing: 'Missing altitude crossing',
+    inconsistent_fuel: 'Inconsistent fuel data', manually_excluded: 'Manually excluded',
+  }
+  const defaults = { lower: 10000, upper: 35000, altitude: 'auto', acceptMsl: false, kgPerGallon: null,
+    gapSeconds: null, fuelToleranceKg: 5, fuelTolerancePercent: 2 }
+  const finite = Number.isFinite
+
+  const JUMP_FT = 1500
+  const JUMP_FT_PER_S = 250
+
+  const CLIMB_RESTART_DROP_FT = 300
+
+  const SPIKE_TOLERANCE_FT = 500
+  const valuePattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
+  const number = token => valuePattern.test(token) && finite(Number(token)) ? Number(token) : null
+  const rowCells = line => line.replace(/\|\s*$/, '').split('|').map(cell => cell.trim())
+
+  function parse(text, name = 'data.txt', size = new TextEncoder().encode(text).length) {
+    const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
+    if (lines.at(-1) === '') lines.pop()
+    const file = { name, size, lineCount: lines.length, columns: [], blocks: [], rows: [], warnings: [], parsedAt: new Date().toISOString() }
+    const columns = new Map()
+    let block
+    let pendingBlock = false
+    let dataset = null
+    for (const [index, raw] of lines.entries()) {
+      const line = index + 1
+      const trimmed = raw.trim()
+      const warn = message => file.warnings.push({ line, raw, message })
+      if (!trimmed) continue
+      if (/^(?:[#;]|\/\/)/.test(trimmed)) {
+        if (/^(?:[#;]|\/\/)\s*(?:x-plane\s+data\s+output|new\s+(?:flight|block))\b/i.test(trimmed)) pendingBlock = true
+        continue
+      }
+      const marker = trimmed.match(/^(?:(?:data\s*set|group|block)\s*[:#]?\s*#?(\d+)\b|(?:x-plane\b|data\s+output\b|new\s+(?:flight|block)\b))/i)
+      if (marker && !trimmed.includes('|')) {
+        dataset = marker[1] ?? null
+        pendingBlock = true
+        continue
+      }
+      const cells = rowCells(trimmed)
+      const names = cells.filter(cell => /^[^,|]+,[^,|]*[A-Za-z°%][^,|]*$/.test(cell))
+      if (cells.length > 1 && names.length > 0 && names.length >= cells.length / 2) {
+        const counts = new Map()
+        block = { line, dataset, newOutput: pendingBlock, columns: cells.map((cell, columnIndex) => {
+          const fieldName = cell || `(Unnamed column ${columnIndex + 1})`
+          const occurrence = (counts.get(fieldName) ?? 0) + 1
+          counts.set(fieldName, occurrence)
+          const id = JSON.stringify([fieldName, occurrence])
+          const column = { id, name: fieldName, occurrence }
+          columns.set(id, column)
+          return column
+        }) }
+        file.blocks.push(block)
+        pendingBlock = false
+        continue
+      }
+      if (!block) {
+        warn('Cannot parse a row before the header')
+        continue
+      }
+      if (pendingBlock) {
+        block = { ...block, line, dataset, newOutput: true }
+        file.blocks.push(block)
+        pendingBlock = false
+      }
+      if (!trimmed.includes('|') || cells.length !== block.columns.length) {
+        warn(`Column count or delimiter mismatch (expected ${block.columns.length} columns, found ${cells.length} columns)`)
+        continue
+      }
+      const values = cells.map(number)
+      const invalid = cells.flatMap((cell, cellIndex) =>
+        cell && values[cellIndex] === null ? [block.columns[cellIndex].name] : [])
+      const warnings = []
+      if (invalid.length) warnings.push(`Non-numeric fields: ${invalid.join(', ')}`)
+      if (values.every(value => value === null)) warnings.push('No usable numeric values in this row')
+      for (const warning of warnings) warn(warning)
+      const newOutput = block.newOutput && file.rows.at(-1)?.block !== file.blocks.length - 1
+      file.rows.push({ line, block: file.blocks.length - 1, newOutput, cells: values, rawCells: cells, raw, warnings })
+    }
+    file.columns = [...columns.values()]
+    if (!file.rows.some(row => row.cells.some(finite))) {
+      file.warnings.push({ line: null, raw: '', message: 'No usable data found. Check the delimiter and include the original header and sample rows.' })
+    }
+    return file
+  }
+
+  const median = values => {
+    const ordered = values.toSorted((a, b) => a - b)
+    const middle = Math.floor(ordered.length / 2)
+    return ordered.length ? (ordered[middle] + ordered[Math.floor((ordered.length - 1) / 2)]) / 2 : null
+  }
+  const elapsed = (previous, next, key = 'sim') => finite(previous[key]) && finite(next[key]) ? next[key] - previous[key] : null
+  const altitudeKey = (mapping, settings) => settings.altitude === 'auto'
+    ? (mapping.pressure.column ? 'pressure' : mapping.msl.column ? 'msl' : 'custom')
+    : settings.altitude
+  const timelineDelta = (a, b) => elapsed(a, b) ?? elapsed(a, b, 'clock')
+  const edgeGap = (a, b, threshold) => timelineDelta(a, b) > threshold
+  const edgeReset = (a, b) => timelineDelta(a, b) < -0.1
+  const flightRestart = (a, b) => a.flight >= 30 && finite(b.flight) && b.flight >= 0 && b.flight <= 2
+  const outputChanged = (a, b) => a.block !== b.block && (b.newOutput ?? true)
+  const abruptChange = (a, b, key) => finite(a[key]) && finite(b[key]) &&
+    Math.abs(a[key] - b[key]) > Math.max(JUMP_FT, JUMP_FT_PER_S * Math.max(0, timelineDelta(a, b) ?? 0))
+  const altitudeReset = (a, b, key) => !a.altitudeSpike && !b.altitudeSpike && abruptChange(a, b, key)
+  const discontinuity = (a, b, key, gap) => outputChanged(a, b) || edgeGap(a, b, gap) ||
+    edgeReset(a, b) || flightRestart(a, b) || altitudeReset(a, b, key)
+
+  function markHeightSpikes(rows, key) {
+    return rows.map((row, index) => {
+      const previous = rows[index - 1]
+      const next = rows[index + 1]
+      if (!previous || !next || outputChanged(previous, row) || outputChanged(row, next)) return row
+      const before = timelineDelta(previous, row)
+      const after = timelineDelta(row, next)
+      if (!(before > 0 && before <= 10 && after > 0 && after <= 10)) return row
+      if (abruptChange(previous, row, key) && abruptChange(row, next, key) &&
+        Math.abs(next[key] - previous[key]) <= SPIKE_TOLERANCE_FT)
+        return { ...row, altitudeSpike: true }
+      return row
+    })
+  }
+
+  function gapThreshold(rows, settings) {
+    if (finite(settings.gapSeconds)) return settings.gapSeconds
+    const intervals = []
+    for (let index = 1; index < rows.length; index++) {
+      const a = rows[index - 1]
+      const b = rows[index]
+      const delta = timelineDelta(a, b)
+      if (!outputChanged(a, b) && delta > 0) intervals.push(delta)
+    }
+    return Math.max(15, (median(intervals) ?? 1) * 12)
+  }
+
+  function detectSegments(rows, key, gap) {
+    if (!rows.length) return []
+    const segments = []
+    let start = 0
+    let reasons = ['Start of file']
+    for (let end = 1; end <= rows.length; end++) {
+      const previous = rows[end - 1]
+      const next = rows[end]
+      const signals = []
+      if (next) {
+        if (Boolean(previous.altitudeSpike) !== Boolean(next.altitudeSpike))
+          signals.push(next.altitudeSpike ? 'Isolated altitude spike' : 'Altitude returned to its previous range')
+        if (outputChanged(previous, next)) signals.push('New log section')
+        if (edgeReset(previous, next) || flightRestart(previous, next)) signals.push('Flight time reset')
+        if (edgeGap(previous, next, gap)) signals.push('Long gap in the log')
+        if (altitudeReset(previous, next, key)) signals.push('Abrupt altitude change')
+      }
+      if (!next || signals.length) {
+        segments.push({ startLine: rows[start].line, endLine: previous.line, reasons })
+        start = end
+        reasons = signals
+      }
+    }
+    return segments
+  }
+
+  function flightProfile(rows, key) {
+    let min = null
+    let max = null
+    let peakRise = 0
+    let climbSeconds = 0
+    let continuousSeconds = 0
+    let low = null
+    let high = null
+    let previous = null
+    let duration = 0
+    let hasTime = false
+    for (const [index, row] of rows.entries()) {
+      const step = index ? timelineDelta(rows[index - 1], row) : null
+      if (finite(step) && step >= 0) {
+        duration += step
+        hasTime = true
+      }
+      if (!finite(row[key]) || row.altitudeSpike) continue
+      const height = row[key]
+      min = min === null ? height : Math.min(min, height)
+      max = max === null ? height : Math.max(max, height)
+      if (!previous || outputChanged(previous, row) || edgeReset(previous, row) || flightRestart(previous, row) ||
+        altitudeReset(previous, row, key) || height < high - CLIMB_RESTART_DROP_FT) {
+        low = height
+        high = height
+        continuousSeconds = 0
+      } else {
+        low = Math.min(low, height)
+        high = Math.max(high, height)
+        if (height > previous[key] + 0.5 && step > 0) continuousSeconds += step
+        if (high - low >= peakRise) {
+          peakRise = high - low
+          climbSeconds = continuousSeconds
+        }
+      }
+      previous = row
+    }
+    return { min, max, peakRise, climbSeconds, duration: hasTime ? duration : null }
+  }
+
+  function recommend(records) {
+    if (!records.length) return null
+    const eligible = records.filter(record => record.status !== 'manually_excluded' && record.rows.length > 1 &&
+      record.info.spikes !== record.rows.length)
+    const ranked = (eligible.length ? eligible : records).map(record => {
+      const { peakRise, climbSeconds, duration } = record.info.profile
+      const complete = Boolean(record.result.start && record.result.end && finite(record.result.duration))
+      const climbs = peakRise >= 300 && (climbSeconds >= 5 || peakRise >= 1000)
+      return { record, complete, climbs, peakRise, climbSeconds, duration: duration ?? 0 }
+    }).sort((a, b) => Number(b.complete) - Number(a.complete) || Number(b.climbs) - Number(a.climbs) ||
+      (a.climbs && b.climbs ? b.peakRise - a.peakRise || b.climbSeconds - a.climbSeconds : 0) ||
+      b.duration - a.duration || b.record.rows.length - a.record.rows.length)
+    const { record, complete, climbs } = ranked[0]
+    const reason = complete ? 'Crosses both altitude boundaries' : climbs ? 'Sustained climb detected' :
+      'No sustained climb detected. Review the longest segment first.'
+    return { record, reason }
+  }
+
+  function exclusionReason(record, preferred, fileRecords = [preferred]) {
+    if (record.info.count && record.info.spikes === record.info.count)
+      return 'Altitude jumps and immediately returns to its previous level. Consider excluding this segment.'
+    if (preferred && preferred.file === record.file && record.segment.endLine < preferred.segment.startLine &&
+      preferred.info.profile.peakRise >= 1000 && fileRecords.some(candidate =>
+        candidate.segment.startLine > record.segment.endLine && candidate.segment.startLine <= preferred.segment.startLine &&
+        candidate.segment.reasons.some(reason => ['New log section', 'Flight time reset', 'Abrupt altitude change'].includes(reason))) &&
+      record.rows.length > 1 && record.rows.every(row => finite(row.ias) && row.ias < 20) &&
+      finite(record.info.profile.min) && record.info.profile.max - record.info.profile.min < 100)
+      return 'The aircraft was nearly stationary at a steady altitude before the flight changed. This may be a wait before loading the trial.'
+    return ''
+  }
+
+  const diagnosticFields = ['sim', 'fuel', 'mass', 'ias', 'tas', 'mach', 'vvi', 'flow']
+  function describe(rows, key, gap) {
+    let reset = false
+    let largeGap = false
+    let maxGap = null
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1]
+      const b = rows[i]
+      const dt = elapsed(a, b)
+      if (finite(dt) && dt >= 0) maxGap = Math.max(maxGap ?? 0, dt)
+      reset ||= edgeReset(a, b) || flightRestart(a, b) || dt < 0
+      largeGap ||= edgeGap(a, b, gap)
+    }
+    const missing = rows.filter(row => [...diagnosticFields, key].some(field => !finite(row[field]))).length
+    return { first: rows[0], last: rows.at(-1), count: rows.length, reset, largeGap, maxGap, missing,
+      spikes: rows.filter(row => row.altitudeSpike).length, profile: flightProfile(rows, key) }
+  }
+
+  const endpointFields = ['sim', 'clock', 'fuel', 'mass', 'ias', 'tas', 'mach', 'vvi', 'flow', 'ff1', 'ff2']
+  function crossing(rows, key, target, gap, minIndex = 1) {
+    for (let right = minIndex; right < rows.length; right++) {
+      const a = rows[right - 1]
+      const b = rows[right]
+      if (!finite(a[key]) || !finite(b[key]) || !(a[key] < target && target <= b[key])) continue
+      if (discontinuity(a, b, key, gap) || !(elapsed(a, b) > 0)) continue
+      const fraction = (target - a[key]) / (b[key] - a[key])
+      const values = Object.fromEntries(endpointFields.map(field => [
+        field, finite(a[field]) && finite(b[field]) ? a[field] + (b[field] - a[field]) * fraction : null,
+      ]))
+      return { ...values, altitude: target, left: a.line, right: b.line, index: right, fraction }
+    }
+    return null
+  }
+
+  function integral(points, key) {
+    let total = 0
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]
+      const b = points[i]
+      const delta = elapsed(a, b)
+      if (delta === 0) continue
+      if (!(delta > 0) || !finite(a[key]) || !finite(b[key])) return null
+      total += delta * (a[key] + b[key]) / 2
+    }
+    return total
+  }
+
+  function analyze(rows, key, settings, gap, fileWarnings = []) {
+    const result = { status: 'incomplete', notes: [], start: null, end: null, duration: null,
+      fuelUsed: null, cumulativeFuel: null, integrated: null, fuelDelta: null, meanFlow: null,
+      meanIas: null, meanTas: null, meanMach: null, meanVvi: null, validCount: 0, missingCount: 0, maxGap: null }
+    if (rows.length < 2 || !(settings.upper > settings.lower)) {
+      result.notes.push(rows.length < 2 ? 'This segment contains at most one sample. Select another segment or record more data.' : 'The end altitude must be higher than the start altitude.')
+      return result
+    }
+    if (!rows.some(row => finite(row[key])) || !rows.some(row => finite(row.sim))) {
+      result.status = 'missing_data'
+      const missing = [!rows.some(row => finite(row[key])) && 'Altitude', !rows.some(row => finite(row.sim)) && 'Simulation time'].filter(Boolean)
+      result.notes.push(`Missing: ${missing.join(' and ')}. Check the corresponding columns under Raw data.`)
+      return result
+    }
+    const usable = rows.filter(row => !row.altitudeSpike)
+    const start = crossing(usable, key, settings.lower, gap)
+    const end = start && crossing(usable, key, settings.upper, gap, start.index)
+    Object.assign(result, { start, end })
+    if (!start || !end) {
+      const { min, max } = flightProfile(rows, key)
+      const ft = value => new Intl.NumberFormat('en', { maximumFractionDigits: 0 }).format(value) + ' ft'
+      const range = min === null ? '' : `Recorded altitude range: ${ft(min)} to ${ft(max)}.`
+      const target = start ? settings.upper : settings.lower
+      result.status = 'altitude_boundary_missing'
+      const reason = max < target ? `The aircraft has not reached the ${start ? 'end' : 'start'} ${ft(target)}. For a take-off extract, see the climb profile.` :
+        min >= target ? `Recording started at or above ${ft(target)}. Start recording below this altitude to measure the climb.` :
+        `No continuous readings show a climb through ${ft(target)}. Check the segment and look for a pause in recording at this altitude.`
+      result.notes.push(range + ' ' + reason + ' To measure a different interval, change the limits in Analysis settings.')
+      return result
+    }
+    const raw = rows.filter(row => row.line >= start.left && row.line <= end.right)
+    const info = describe(raw, key, gap)
+    result.maxGap = info.maxGap
+
+    const points = [start, ...raw.slice(1, -1).filter(row => !row.altitudeSpike &&
+      (!finite(row.sim) || (row.sim >= start.sim && row.sim <= end.sim))), end]
+    const duration = elapsed(start, end)
+
+    const badRows = raw.filter(row => row.altitudeSpike || [...diagnosticFields, key].some(field => !finite(row[field]))).length
+    const present = new Set(raw.map(row => row.line))
+    const malformed = new Set(fileWarnings.filter(w => w.line > start.left && w.line < end.right && !present.has(w.line)).map(w => w.line)).size
+    result.missingCount = badRows + malformed
+    result.validCount = raw.length - badRows
+    if (info.reset || !(duration > 0)) {
+      result.status = 'time_reset'
+      result.notes.push('Time reset during the climb. Select a single flight or split the segment at the reset.')
+      return result
+    }
+    if (info.largeGap || raw.some((row, index) => index > 0 && discontinuity(raw[index - 1], row, key, gap))) {
+      result.status = 'large_gap'
+      result.notes.push(`A long gap, flight change or altitude jump occurred within the interval. Longest simulation time gap: ${info.maxGap?.toFixed(1) ?? 'unknown'} s. Select a continuous section of the profile.`)
+      return result
+    }
+    const fuelUsed = finite(start.fuel) && finite(end.fuel) ? start.fuel - end.fuel : null
+    const cumulativeFuel = points.every(point => finite(point.fuel)) ? points.slice(1).reduce(
+      (sum, point, index) => sum + Math.max(0, points[index].fuel - point.fuel), 0) : null
+    const flowIntegral = integral(points, 'flow')
+    const integrated = finite(flowIntegral) ? flowIntegral / 3600 : null
+    const mean = field => {
+      const area = integral(points, field)
+      return finite(area) ? area / duration : null
+    }
+    const fuelDelta = finite(fuelUsed) && finite(integrated) ? fuelUsed - integrated : null
+    Object.assign(result, { duration, fuelUsed, cumulativeFuel, integrated, fuelDelta, meanFlow: mean('flow'),
+      meanIas: mean('ias'), meanTas: mean('tas'), meanMach: mean('mach'), meanVvi: mean('vvi') })
+
+    const tolerance = Math.max(finite(settings.fuelToleranceKg) ? settings.fuelToleranceKg : 0,
+      Math.abs(fuelUsed ?? 0) * (finite(settings.fuelTolerancePercent) ? settings.fuelTolerancePercent : 0) / 100)
+    const fuelIncrease = points.some((point, index) => index > 0 && finite(point.fuel) &&
+      finite(points[index - 1].fuel) && point.fuel - points[index - 1].fuel > 0.1)
+    if (fuelIncrease || fuelUsed < 0 || (finite(fuelDelta) && Math.abs(fuelDelta) > tolerance)) {
+      result.status = 'inconsistent_fuel'
+      result.notes.push('Fuel quantity increased or the difference between tank readings and integrated fuel flow exceeds the tolerance.')
+    } else if (!finite(fuelUsed)) {
+      result.status = 'missing_data'
+      result.notes.push('A fuel reading is missing at one or both boundaries. Climb time is still available. Check the fuel column or select a complete segment.')
+    } else if (key !== 'msl' || settings.acceptMsl) result.status = 'valid'
+    if (key === 'msl' && !settings.acceptMsl)
+      result.notes.push('Results based on altitude above mean sea level are provisional. Confirm this source in Analysis settings to include them in the summary.')
+    if (malformed) result.notes.push(`Unmatched rows: ${malformed}. Time and fuel used are calculated from the two endpoints. Check these rows under Raw data.`)
+    if (integrated === null) result.notes.push('Fuel cross-check unavailable. Check both engines’ fuel flow readings. For readings in gal/h, enter the mass conversion factor in Analysis settings.')
+    return result
+  }
+
+  function stats(values) {
+    const valid = values.filter(finite)
+    if (!valid.length) return { mean: null, sd: null, min: null, max: null }
+    const mean = valid.reduce((sum, value) => sum + value, 0) / valid.length
+    const sd = valid.length > 1 ? Math.sqrt(valid.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (valid.length - 1)) : null
+    return { mean, sd, min: Math.min(...valid), max: Math.max(...valid) }
+  }
+
+  function summarize(records) {
+    const groups = new Map()
+    for (const record of records) {
+      const { mode, targetIas } = record.segment.meta
+      const target = mode === 'managed ECON' ? null : number(String(targetIas))
+      const key = JSON.stringify([mode, target, record.key, record.settings.lower, record.settings.upper])
+      if (!groups.has(key)) groups.set(key, { mode, target, altitude: record.key, lower: record.settings.lower, upper: record.settings.upper, records: [] })
+      groups.get(key).records.push(record)
+    }
+    const summary = [...groups.values()].map(({ records: group, ...info }) => {
+      const included = group.filter(record => record.included)
+      const by = field => stats(included.map(record => record.result[field]))
+      return { ...info, count: group.length, valid: included.length, time: by('duration'), fuel: by('fuelUsed'),
+        integral: by('integrated'), vvi: by('meanVvi') }
+    })
+    return summary.map(group => {
+      const baseline = summary.find(row => row.mode === 'fixed IAS' && row.target === 300 &&
+        row.altitude === group.altitude && row.lower === group.lower && row.upper === group.upper)
+      const difference = field => finite(group[field].mean) && finite(baseline?.[field].mean) ? group[field].mean - baseline[field].mean : null
+      return { ...group, timeVs300: difference('time'), fuelVs300: difference('fuel') }
+    })
+  }
+
+  function pareto(records) {
+    return records.filter(current => !records.some(other => other.duration <= current.duration && other.fuelUsed <= current.fuelUsed &&
+      (other.duration < current.duration || other.fuelUsed < current.fuelUsed)))
+      .toSorted((a, b) => a.duration - b.duration)
+  }
+
+  function csv(headers, rows) {
+    const quote = value => {
+      if (value == null) return ''
+
+      if (typeof value === 'number') return finite(value) ? '"' + String(value) + '"' : ''
+      const text = typeof value === 'object' ? JSON.stringify(value) : String(value)
+      const safe = /^[\s\uFEFF]*[=+@-]/.test(text) && number(text.trim()) === null ? "'" + text : text
+      return '"' + safe.replaceAll('"', '""') + '"'
+    }
+    return '\uFEFF' + [headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n'
+  }
+
+  const api = { Fields, parse, number, defaults, statuses, altitudeKey, gapThreshold, detectSegments, describe,
+    analyze, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
+  if (typeof module === 'object') module.exports = api
+  else root.DataReader = api
+})(globalThis)
+</script>
+<script>(function (root) {
+  'use strict'
+  const { finite } = root.DataReader
+  const colors = ['#0e6e68', '#c04f1d', '#3358b8', '#8f3474', '#6b6e14', '#006e9c', '#a32c38', '#2f7848']
+  function color(index) {
+    return colors[index] ?? `hsl(${Math.round(index * 137.508) % 360} 62% 36%)`
+  }
+  const modes = {
+    profile: ['Climb profile', 'Simulation time (s)', 'Altitude (ft)', 'sim', 'altitude'],
+    ias: ['Altitude vs IAS', 'Altitude (ft)', 'IAS (kt)', 'altitude', 'ias'],
+    tas: ['Altitude vs TAS', 'Altitude (ft)', 'TAS (kt)', 'altitude', 'tas'],
+    mach: ['Altitude vs Mach', 'Altitude (ft)', 'Mach (dimensionless)', 'altitude', 'mach'],
+    vvi: ['Altitude vs Vertical speed', 'Altitude (ft)', 'Vertical speed (ft/min)', 'altitude', 'vvi'],
+    fuel: ['Altitude vs Fuel remaining', 'Altitude (ft)', 'Fuel remaining (kg)', 'altitude', 'fuel'],
+    flow: ['Altitude vs Fuel flow', 'Altitude (ft)', 'Total fuel flow (kg/h)', 'altitude', 'flow'],
+    timeFuel: ['Time vs fuel remaining', 'Simulation time (s)', 'Fuel remaining (kg)', 'sim', 'fuel'],
+  }
+  const tickFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 5 })
+  const boundaryFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 0 })
+  const uiSans = '"Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif'
+  const monoFont = '"Cascadia Mono", "Consolas", "SFMono-Regular", monospace'
+
+  function scale(low, high, intervals) {
+    if (low === high) {
+      const padding = Math.abs(low) * 0.05 || 1
+      low -= padding
+      high += padding
+    }
+    const rough = (high - low) / intervals
+    const power = 10 ** Math.floor(Math.log10(rough))
+    const step = ([1, 2, 2.5, 5, 10].find(factor => factor * power >= rough) ?? 10) * power
+    const first = Math.floor(low / step)
+    const last = Math.ceil(high / step)
+    return { low: first * step, high: last * step,
+      ticks: Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step) }
+  }
+
+  function layoutLegend(context, items, maxWidth) {
+    const rows = []
+    let current = []
+    let width = 0
+    const swatchWidth = 24
+    const itemGap = 16
+    context.font = `500 11.5px ${uiSans}`
+    for (const item of items) {
+      const labelWidth = context.measureText(item.name).width
+      const total = swatchWidth + labelWidth
+      if (current.length && width + itemGap + total > maxWidth) {
+        rows.push(current)
+        current = [item]
+        width = total
+      } else {
+        width += (current.length ? itemGap : 0) + total
+        current.push(item)
+      }
+    }
+    if (current.length) rows.push(current)
+    return rows
+  }
+
+  class Plot {
+    constructor(canvas, tooltip) {
+      this.canvas = canvas
+      this.tooltip = tooltip
+      this.model = { title: '', series: [] }
+      this.locations = []
+      this.resize = new ResizeObserver(() => this.draw())
+      this.resize.observe(canvas)
+      canvas.addEventListener('pointermove', event => this.hover(event))
+      canvas.addEventListener('pointerleave', () => { this.tooltip.hidden = true })
+    }
+
+    update(model) {
+      this.model = model
+      this.tooltip.hidden = true
+      this.draw()
+    }
+
+    draw() {
+      const { canvas, model } = this
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const ratio = Math.min(3, window.devicePixelRatio || 1)
+      canvas.width = Math.round(width * ratio)
+      canvas.height = Math.round(height * ratio)
+      const context = canvas.getContext('2d')
+      context.scale(ratio, ratio)
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, width, height)
+      this.locations = []
+      this.cells = null
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+      for (const series of model.series) {
+        for (const point of series.points) {
+          if (!point || !finite(point.x) || !finite(point.y)) continue
+          minX = Math.min(minX, point.x)
+          maxX = Math.max(maxX, point.x)
+          minY = Math.min(minY, point.y)
+          maxY = Math.max(maxY, point.y)
+        }
+      }
+      if (!finite(minX)) {
+        context.font = `500 13px ${uiSans}`
+        context.fillStyle = '#5d7084'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText(model.empty ?? 'Select a segment with valid data.', width / 2, height / 2, width - 32)
+        return
+      }
+
+      const legendItems = model.series.filter(series => series.name)
+      const left = width > 450 ? 78 : 62
+      const right = width - 20
+      const maxLegendRows = Math.max(2, Math.floor((height - 200) / 18))
+      const allLegendRows = layoutLegend(context, legendItems, right - left)
+      const legendRows = allLegendRows.slice(0, maxLegendRows)
+      const hiddenLegend = allLegendRows.length - legendRows.length
+      const legendHeight = legendRows.length ? legendRows.length * 18 + 8 : 0
+      const top = 16
+      const bottom = Math.max(top + 60, height - 56 - legendHeight)
+      const xScale = scale(minX, maxX, width > 550 ? 7 : 4)
+      const yScale = scale(minY, maxY, 6)
+      const x = value => left + (value - xScale.low) / (xScale.high - xScale.low) * (right - left)
+      const y = value => bottom - (value - yScale.low) / (yScale.high - yScale.low) * (bottom - top)
+
+      context.lineWidth = 1
+      context.strokeStyle = '#e7edf4'
+      context.font = `11px ${monoFont}`
+      context.fillStyle = '#5c7084'
+      context.textAlign = 'center'
+      for (const value of xScale.ticks) {
+        const px = Math.round(x(value)) + 0.5
+        context.beginPath()
+        context.moveTo(px, top)
+        context.lineTo(px, bottom + 4)
+        context.stroke()
+        context.fillText(tickFormat.format(value), px, bottom + 15)
+      }
+      context.textAlign = 'right'
+      for (const value of yScale.ticks) {
+        const py = Math.round(y(value)) + 0.5
+        context.beginPath()
+        context.moveTo(left - 4, py)
+        context.lineTo(right, py)
+        context.stroke()
+        context.fillText(tickFormat.format(value), left - 8, py, left - 24)
+      }
+
+      context.strokeStyle = '#c5d2df'
+      context.beginPath()
+      context.moveTo(left + 0.5, top)
+      context.lineTo(left + 0.5, bottom + 0.5)
+      context.lineTo(right, bottom + 0.5)
+      context.stroke()
+
+      context.font = `600 11.5px ${uiSans}`
+      context.fillStyle = '#33465c'
+      context.textAlign = 'center'
+      context.fillText(model.xLabel, (left + right) / 2, bottom + 31, right - left)
+      context.save()
+      context.translate(14, (top + bottom) / 2)
+      context.rotate(-Math.PI / 2)
+      context.fillText(model.yLabel, 0, 0, bottom - top)
+      context.restore()
+
+      context.save()
+      context.beginPath()
+      context.rect(left - 1, top - 1, right - left + 2, bottom - top + 2)
+      context.clip()
+      for (const boundary of model.boundaries ?? []) {
+        if (boundary < yScale.low || boundary > yScale.high) continue
+        const by = Math.round(y(boundary)) + 0.5
+        context.save()
+        context.strokeStyle = 'rgba(176, 101, 28, 0.58)'
+        context.lineWidth = 1.15
+        context.setLineDash([4, 4])
+        context.beginPath()
+        context.moveTo(left, by)
+        context.lineTo(right, by)
+        context.stroke()
+        context.setLineDash([])
+        const tag = `${boundaryFormat.format(boundary)} ft`
+        context.font = `600 10.5px ${monoFont}`
+        const tagWidth = context.measureText(tag).width + 10
+        const tagY = by - top > 18 ? by - 10 : by + 10
+        const onLeft = by < (top + bottom) / 2
+        const boxX = onLeft ? left + 5 : right - tagWidth - 4
+        context.fillStyle = 'rgba(255, 250, 242, 0.92)'
+        context.fillRect(boxX, tagY - 8, tagWidth, 16)
+        context.fillStyle = '#9a5209'
+        context.textAlign = onLeft ? 'left' : 'right'
+        context.textBaseline = 'middle'
+        context.fillText(tag, onLeft ? boxX + 5 : right - 9, tagY)
+        context.restore()
+      }
+
+      for (const series of model.series) {
+        context.strokeStyle = series.color
+        context.fillStyle = series.color
+        context.lineWidth = series.width ?? 1.85
+        context.lineJoin = 'round'
+        context.lineCap = 'round'
+        context.setLineDash(series.dashed ? [6, 4] : [])
+        const markerPoints = []
+        let consecutive = false
+        context.beginPath()
+        for (const point of series.points) {
+          if (!point || !finite(point.x) || !finite(point.y)) {
+            consecutive = false
+            continue
+          }
+          const px = x(point.x)
+          const py = y(point.y)
+          if (point.label) this.locations.push({ px, py, label: point.label })
+          if (series.markers) markerPoints.push([px, py])
+          else if (consecutive) context.lineTo(px, py)
+          else {
+            context.moveTo(px, py)
+            context.lineTo(px + 0.01, py)
+          }
+          consecutive = true
+        }
+        if (!series.markers) context.stroke()
+        context.setLineDash([])
+        for (const [px, py] of markerPoints) {
+          context.beginPath()
+          context.arc(px, py, 5.2, 0, Math.PI * 2)
+          context.fillStyle = '#ffffff'
+          context.fill()
+          context.beginPath()
+          context.arc(px, py, 3.6, 0, Math.PI * 2)
+          if (series.dashed) {
+            context.strokeStyle = series.color
+            context.lineWidth = 2
+            context.stroke()
+          } else {
+            context.fillStyle = series.color
+            context.fill()
+          }
+        }
+      }
+      context.restore()
+
+      if (legendRows.length) {
+        context.font = `500 11.5px ${uiSans}`
+        context.textAlign = 'left'
+        context.textBaseline = 'middle'
+        const startY = bottom + 50
+        for (const [rowIndex, row] of legendRows.entries()) {
+          let cursorX = left
+          const rowY = startY + rowIndex * 18
+
+          const isLast = rowIndex === legendRows.length - 1 && hiddenLegend > 0
+          for (const item of isLast ? row.slice(0, -1) : row) {
+            context.save()
+            context.strokeStyle = item.color
+            context.fillStyle = item.color
+            context.lineWidth = 2.4
+            context.setLineDash(item.dashed ? [5, 3] : [])
+            context.beginPath()
+            context.moveTo(cursorX, rowY)
+            context.lineTo(cursorX + 18, rowY)
+            context.stroke()
+            context.setLineDash([])
+            if (item.markers) {
+              context.beginPath()
+              context.arc(cursorX + 9, rowY, 3, 0, Math.PI * 2)
+              context.fill()
+            }
+            context.restore()
+            context.fillStyle = '#33465c'
+            context.fillText(item.name, cursorX + 24, rowY)
+            cursorX += 24 + context.measureText(item.name).width + 16
+          }
+          if (isLast) {
+            context.fillStyle = '#7d8fa2'
+            context.fillText(`+ ${hiddenLegend} more segments omitted from the legend`, cursorX, rowY)
+          }
+        }
+      }
+    }
+
+    indexLocations() {
+
+      this.cells = new Map()
+      for (const location of this.locations) {
+        const cell = `${Math.floor(location.px / 32)}:${Math.floor(location.py / 32)}`
+        const bucket = this.cells.get(cell)
+        if (bucket) bucket.push(location)
+        else this.cells.set(cell, [location])
+      }
+    }
+
+    hover(event) {
+      if (!this.cells) this.indexLocations()
+      const cellX = Math.floor(event.offsetX / 32)
+      const cellY = Math.floor(event.offsetY / 32)
+      const reach = 24 ** 2
+      let nearest, limit = reach
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const location of this.cells.get(`${cellX + dx}:${cellY + dy}`) ?? []) {
+            const distance = (event.offsetX - location.px) ** 2 + (event.offsetY - location.py) ** 2
+            if (distance >= limit) continue
+            nearest = location
+            limit = distance
+          }
+        }
+      }
+      this.tooltip.textContent = nearest?.label ?? ''
+      this.tooltip.hidden = !nearest
+    }
+  }
+  root.DataReaderCharts = { Plot, modes, color }
+})(globalThis)
+</script>
+<script>(function (root) {
+  'use strict'
+  const header = ['_real,_time', '_totl,_time', 'missn,_time', 'timer,_time', '_Vind,_kias', 'Vtrue,_ktas',
+    '_Mach,ratio', '__VVI,__fpm', '__lat,__deg', '__lon,__deg', '___CG,ftMSL', 'p-alt,ftMSL',
+    '_fuel,___lb', 'total,___lb', 'gross,___lb', 'FF__1,gal/h', 'FF__2,gal/h', 'N1__1,_pcnt']
+  const row = cells => cells.join(' | ') + ' |'
+  const scenarios = [[300, 760, 4550], [310, 728, 5000], [289, 800, 4120]]
+  const kgPerGallon = 3
+  const lb = kg => kg / 0.45359237
+  const blocks = scenarios.map(([ias, duration, fuelFlow], index) => {
+    const dataset = index + 1
+    const lines = [`Data set ${dataset}`, row(header)]
+    for (let time = 0; time <= duration + 124; time += 4) {
+      const fraction = (time - 60) / duration
+      const altitude = 10000 + fraction * 25000
+      const progress = Math.min(1, Math.max(0, fraction))
+      const fuel = 6900 - fuelFlow * time / 3600
+      const values = [time + dataset * 1100, time, time, time, ias - 5 + Math.min(5, time / 12) - 36 * Math.max(0, progress - 0.7),
+        341 + progress * 110, 0.52 + progress * 0.26, 25000 / duration * 60, 51.48 + progress * 0.6, -0.43 - progress * 1.1,
+        altitude + 24, altitude, lb(fuel), lb(51100 + fuel), 175000, fuelFlow / (2 * kgPerGallon), fuelFlow / (2 * kgPerGallon), 87]
+      lines.push(row(values.map(value => value.toFixed(6))))
+    }
+    return lines.join('\n')
+  })
+  const data = '# Synthetic example: three climbs, fuel conversion factor 3 kg/US gal\n\n' + blocks.join('\n\n') + '\n'
+  const sample = { data, kgPerGallon }
+  if (typeof module === 'object') module.exports = sample
+  else root.DataReaderSample = sample
+})(globalThis)
+</script>
+<script>(function () {
+  'use strict'
+
+  const Core = globalThis.DataReader
+  const { Fields, finite } = Core
+  const Charts = globalThis.DataReaderCharts
+  const $ = id => document.getElementById(id)
+  const mainBatch = { files: [], history: [] }
+  const demoBatch = { files: [], history: [] }
+  let batch = mainBatch
+  let files = batch.files
+  let history = batch.history
+  let activeFile = null
+  let selected = null
+  let segmentId = 0
+  let importing = false
+  let helpId = 0
+
+  const statuses = Object.entries(Core.statuses)
+  const modes = ['fixed IAS', 'managed ECON', 'other']
+  const metadata = [
+    ['label', 'Trial label'], ['date', 'Date', 'date'], ['run', 'Flight ID'], ['repeat', 'Repeat number', 'number'],
+    ['mode', 'Speed mode', modes], ['targetIas', 'Target IAS (kt)', 'number'], ['targetMach', 'Target Mach', 'number'],
+    ['ci', 'Cost index CI', 'number'], ['initialMass', 'Initial gross mass (kg)', 'number'], ['engine', 'Engine type'],
+    ['lower', 'Start altitude override (ft)', 'number'], ['upper', 'End altitude override (ft)', 'number'], ['baro', 'Altimeter setting'],
+    ['weather', 'Weather'], ['route', 'Flight plan or route'], ['situation', 'Saved Situation name'],
+    ['rating', 'Data quality rating'], ['excludeReason', 'Reason for exclusion'], ['note', 'Notes', 'textarea'],
+  ]
+  const metrics = [
+    ['duration', 'Climb time (s)'], ['fuelUsed', 'Fuel used (tank difference) (kg)'], ['cumulativeFuel', 'Cumulative fuel decreases (kg)'],
+    ['integrated', 'Integrated fuel flow (kg)'], ['fuelDelta', 'Tank difference − Integrated fuel flow (kg)'], ['meanFlow', 'Mean fuel flow (kg/h)'],
+    ['meanIas', 'Mean IAS (kt)'], ['meanTas', 'Mean TAS (kt)'], ['meanMach', 'Mean Mach'],
+    ['meanVvi', 'Mean vertical speed (ft/min)'], ['validCount', 'Valid samples'], ['missingCount', 'Missing samples'],
+    ['maxGap', 'Longest simulation time gap (s)'],
+  ]
+  const endpoints = [
+    ['left', 'Line before crossing'], ['right', 'Line after crossing'], ['fraction', 'Interpolation fraction'], ['sim', 'Simulation time (s)'],
+    ['clock', 'Real time (s)'], ['altitude', 'Altitude (ft)'], ['ias', 'IAS (kt)'], ['tas', 'TAS (kt)'],
+    ['mach', 'Mach'], ['fuel', 'Fuel remaining (kg)'], ['mass', 'Gross mass (kg)'],
+  ]
+  const formatter = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 3 })
+  const fmt = value => finite(value) ? formatter.format(value) : '—'
+  const signedRange = (a, b) => `${fmt(a)} ～ ${fmt(b)}`
+  const altLabel = key => Fields.fields[key]?.[0] ?? 'Altitude'
+  const label = segment => segment.meta.label || segment.name
+  const message = text => { $('message').textContent = text }
+  const statusLabel = key => Core.statuses[key] ?? key
+
+  function element(tag, content, className) {
+    const node = document.createElement(tag)
+    if (content != null) node.textContent = content
+    if (className) node.className = className
+    return node
+  }
+
+  function button(text, action, primary = false) {
+    const node = element('button', text, primary ? 'primary' : '')
+    node.type = 'button'
+    node.addEventListener('click', action)
+    return node
+  }
+
+  function help(topic, explanation) {
+    const wrapper = element('span', null, 'help')
+    const bubble = element('span', explanation, 'help-bubble')
+    bubble.id = `help-${++helpId}`
+    bubble.setAttribute('role', 'tooltip')
+    const trigger = button('?', () => {
+      wrapper.classList.remove('help-dismissed')
+      const open = wrapper.classList.toggle('help-open')
+      trigger.setAttribute('aria-expanded', String(open))
+    })
+    trigger.className = 'help-trigger'
+    trigger.setAttribute('aria-label', topic + ' help')
+    trigger.setAttribute('aria-describedby', bubble.id)
+    trigger.setAttribute('aria-expanded', 'false')
+    const close = () => {
+      wrapper.classList.remove('help-open')
+      trigger.setAttribute('aria-expanded', 'false')
+    }
+    trigger.addEventListener('blur', close)
+    wrapper.addEventListener('pointerleave', () => wrapper.classList.remove('help-dismissed'))
+    trigger.addEventListener('focus', () => wrapper.classList.remove('help-dismissed'))
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        close()
+        wrapper.classList.add('help-dismissed')
+      }
+    })
+    wrapper.append(trigger, bubble)
+    return wrapper
+  }
+
+  function options(select, items, selectedValue) {
+    select.replaceChildren(...items.map(item => {
+      const [value, text] = Array.isArray(item) ? item : [item, item]
+      const option = element('option', text)
+      option.value = value
+      return option
+    }))
+    select.value = selectedValue ?? ''
+  }
+
+  function field(form, name, text, value, kind = 'text', attributes = {}) {
+    const caption = element('label')
+
+    const title = element('span', text, 'field-title')
+    caption.append(title)
+    const control = element(Array.isArray(kind) ? 'select' : kind === 'textarea' ? 'textarea' : 'input')
+    control.name = name
+    if (Array.isArray(kind)) options(control, kind, value)
+    else if (kind === 'checkbox') {
+      control.type = kind
+      control.checked = value
+
+      caption.className = 'check'
+      title.className = ''
+      caption.prepend(control)
+    } else {
+      if (kind !== 'textarea') control.type = kind
+      if (kind === 'number') control.step = 'any'
+      control.value = value ?? ''
+    }
+    for (const [key, setting] of Object.entries(attributes)) control.setAttribute(key, setting)
+    if (kind !== 'checkbox') caption.append(control)
+    if (kind === 'textarea') caption.classList.add('full')
+    form.append(caption)
+    return control
+  }
+
+  function table(container, headers, rows, empty) {
+    if (!rows.length) {
+      container.replaceChildren(element('p', empty ?? 'No data yet.'))
+      return
+    }
+    const scroll = element('div', null, 'scroll')
+    const grid = element('table')
+    const title = grid.createTHead().insertRow()
+    for (const header of headers) title.append(element('th', header))
+    const body = grid.createTBody()
+    for (const row of rows) {
+      const tr = body.insertRow()
+      if (row.selected) tr.classList.add('selected')
+      for (const value of row) {
+        const cell = tr.insertCell()
+        if (value instanceof Node) cell.append(value)
+        else cell.textContent = value ?? '—'
+      }
+    }
+    scroll.append(grid)
+    container.replaceChildren(scroll)
+  }
+
+  function audit(action, file, segment, detail) {
+    history.push({ time: new Date().toISOString(), action, fileId: file?.id, segmentId: segment?.id, detail })
+  }
+
+  function newSegment(range, meta = {}) {
+    const id = ++segmentId
+    return { ...range, id, name: `Segment ${id}`, meta: { mode: 'fixed IAS', ...meta },
+      experiment: false, visible: false, deleted: false, include: true, override: '', overrideReason: '' }
+  }
+
+  function recalibrate(file) {
+    file.key = Core.altitudeKey(file.mapping, file.settings)
+    file.projected = Core.markHeightSpikes(Fields.project(file, file.mapping, file.settings), file.key)
+    file.gap = Core.gapThreshold(file.projected, file.settings)
+    file.rowIndex = new Map(file.projected.map((row, index) => [row.line, index]))
+
+    file.revision = (file.revision ?? 0) + 1
+  }
+
+  function add(text, name, size) {
+    const file = Core.parse(text, name, size)
+    file.id = files.length + 1
+
+    file.duplicateOf = files.find(item => item.name === name && item.size === size && item.lineCount === file.lineCount) ?? null
+    file.mapping = Fields.defaultMapping(file.columns)
+    file.settings = { ...Core.defaults }
+    recalibrate(file)
+    file.segments = Core.detectSegments(file.projected, file.key, file.gap).map(range => newSegment(range))
+    files.push(file)
+    audit(file.duplicateOf ? 'Reimported file with the same name' : 'Import and automatic segmentation', file, null,
+      file.segments.map(segment => ({ id: segment.id, start: segment.startLine, end: segment.endLine, reasons: segment.reasons })))
+    activeFile = file
+    selected = recommendedSegment(file)
+    $('plot-scope').value = 'all'
+    $('segment-feedback').textContent = ''
+    $('align').checked = false
+    $('overlay').open = false
+    return file
+  }
+
+  function recommendedSegment(file) {
+    return Core.recommend(file.segments.filter(segment => !segment.deleted && !segment.excludedReason)
+      .map(segment => recordFor(file, segment)))?.record.segment ?? null
+  }
+
+  function switchBatch(next) {
+    Object.assign(batch, { activeFile, selected })
+    batch = next
+    files = batch.files
+    history = batch.history
+    activeFile = batch.activeFile ?? null
+    selected = batch.selected ?? null
+    $('sample').textContent = batch === demoBatch ? 'Back to my data' : 'Load example'
+    $('align').checked = false
+    $('plot-scope').value = 'all'
+    $('segment-feedback').textContent = ''
+  }
+
+  function rowsFor(file, segment) {
+    return file.projected.slice(file.rowIndex.get(segment.startLine), file.rowIndex.get(segment.endLine) + 1)
+  }
+
+  const analysisCache = new WeakMap()
+
+  function analyzeSegment(file, segment, settings) {
+    let cache = analysisCache.get(file)
+    if (!cache) {
+      cache = new Map()
+      analysisCache.set(file, cache)
+    }
+    const cacheKey = [file.revision, segment.startLine, segment.endLine, settings.lower, settings.upper].join('|')
+    const hit = cache.get(cacheKey)
+    if (hit) return hit
+    const rows = rowsFor(file, segment)
+    const entry = { rows, info: Core.describe(rows, file.key, file.gap),
+      result: Core.analyze(rows, file.key, settings, file.gap, file.warnings) }
+    if (cache.size > 400) cache.clear()
+    cache.set(cacheKey, entry)
+    return entry
+  }
+
+  function recordFor(file, segment) {
+    const settings = { ...file.settings, lower: segment.meta.lower ?? file.settings.lower, upper: segment.meta.upper ?? file.settings.upper }
+    const { rows, info, result } = analyzeSegment(file, segment, settings)
+    const status = segment.excludedReason || segment.meta.excludeReason ? 'manually_excluded' : segment.override || result.status
+    const measurable = finite(result.duration) && finite(result.fuelUsed) && result.fuelUsed >= 0
+    const confirmedAltitude = file.key !== 'msl' || file.settings.acceptMsl
+    const included = segment.experiment && segment.include && status === 'valid' && measurable && confirmedAltitude
+    return { file, segment, rows, settings, key: file.key, info, result, status, measurable, included,
+      excluded: Boolean(segment.excludedReason) }
+  }
+
+  function records() {
+    return files.flatMap(file => file.segments.filter(segment => !segment.deleted).map(segment => recordFor(file, segment)))
+  }
+
+  const profile = new Charts.Plot($('flight-chart'), $('flight-hover'))
+  const comparison = new Charts.Plot($('pareto-chart'), $('pareto-hover'))
+  options($('chart-mode'), Object.entries(Charts.modes).map(([key, [text]]) => [key, text]), 'profile')
+  const pageTabs = [...$('work-pages').querySelectorAll('[role=tab]')]
+
+  function showPage(tab) {
+    for (const item of pageTabs) {
+      const active = item === tab
+      item.setAttribute('aria-selected', String(active))
+      item.tabIndex = active ? 0 : -1
+      $(item.getAttribute('aria-controls')).hidden = !active
+    }
+  }
+
+  function focusEditor(segment) {
+    selected = segment
+    showPage($('tab-segment-options'))
+    render()
+    $('tab-segment-options').focus({ preventScroll: true })
+    $('segment-editor').scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
+  for (const [index, tab] of pageTabs.entries()) {
+    tab.addEventListener('click', () => showPage(tab))
+    tab.addEventListener('keydown', event => {
+      const offsets = { ArrowRight: 1, ArrowLeft: -1, Home: -index, End: pageTabs.length - 1 - index }
+      if (!Object.hasOwn(offsets, event.key)) return
+      event.preventDefault()
+      const next = pageTabs[(index + offsets[event.key] + pageTabs.length) % pageTabs.length]
+      showPage(next)
+      next.focus()
+    })
+  }
+
+  function pointText(record, row, xKey, yKey, xName, yName, x, y) {
+    function raw(key) {
+      const field = key === 'altitude' ? record.key : key
+      if (field === 'flow') return ['ffTotal', 'ff1', 'ff2'].map(item => raw(item)).filter(Boolean).join(' + ')
+      const item = row.source[field]
+      return item?.name && item.raw ? `${item.name} = ${item.raw}` : ''
+    }
+    return [label(record.segment), `${record.file.name} [${record.file.id}] · Line ${row.line}`,
+      `${xName} ${fmt(x)} / ${yName} ${fmt(y)}`, `Simulation time ${row.sim ?? '—'} s`,
+      ...new Set([raw(xKey), raw(yKey)].filter(Boolean))].join('\n')
+  }
+
+  function renderProfile(current) {
+    const mode = $('chart-mode').value
+    const [title, xLabel, yLabel, xKey, yKey] = Charts.modes[mode]
+    const scope = $('plot-scope').value
+    const aligned = scope !== 'all' && $('align').checked
+    const visible = current.filter(record => scope === 'all' ? record.file === activeFile && !record.excluded :
+      record.segment === selected || (scope === 'compare' && record.segment.visible && !record.excluded))
+    const compatibleAltitudes = new Set(visible.map(record => record.key))
+    const selectedRecord = current.find(record => record.segment === selected)
+    const axisAltitude = compatibleAltitudes.size === 1 ? altLabel(visible[0].key) : 'Altitude'
+    const volumeBranches = visible.filter(record => record.rows.some(row =>
+      ['ffTotal','ff1','ff2'].some(key => row.source[key].unit === 'gal/h' && finite(row.source[key].value))))
+    const volumeOnly = mode === 'flow' && volumeBranches.length > 0 && visible.every(record => !record.rows.some(row => finite(row.flow)))
+    const actualY = volumeOnly ? 'Total fuel flow (gal/h, original volume)' : yLabel.replace('Altitude (ft)', `${axisAltitude} (ft)`)
+    const actualX = aligned && xKey === 'sim' ? 'Time from start altitude (s)' : xLabel.replace('Altitude (ft)', `${axisAltitude} (ft)`)
+    const series = visible.flatMap(record => {
+      const { segment, rows, key, result, file } = record
+      if (aligned && xKey === 'sim' && !result.start) return []
+      const offset = aligned && xKey === 'sim' ? result.start.sim : 0
+      const read = (row, field) => {
+        if (field === 'altitude') return row[key]
+        if (field === 'flow' && volumeOnly) {
+          const get = item => row.source[item].unit === 'gal/h' ? row.source[item].value : null
+          return get('ffTotal') ?? (finite(get('ff1')) && finite(get('ff2')) ? get('ff1') + get('ff2') : null)
+        }
+        return row[field]
+      }
+      const points = []
+      for (const [index, row] of rows.entries()) {
+        const previous = rows[index - 1]
+        if (previous && (Core.discontinuity(previous, row, key, file.gap) ||
+          Boolean(previous.altitudeSpike) !== Boolean(row.altitudeSpike))) points.push(null)
+        const horizontal = read(row, xKey)
+        const vertical = read(row, yKey)
+        points.push(finite(horizontal) && finite(vertical) ? { x: horizontal - offset, y: vertical,
+          label: pointText(record, row, xKey, yKey, actualX, actualY, horizontal - offset, vertical) } : null)
+      }
+      const name = `${label(segment)} [${file.id}] · ${altLabel(key)}`
+      const color = Charts.color(segment.id - 1)
+      const dashed = segment.meta.mode === 'managed ECON'
+      const line = { name, color, dashed, points, markers: rows.length === 1,
+        width: segment === selected ? 2.25 : 1.5 }
+      if (mode !== 'profile' || !result.start) return [line]
+      const endpoints = [result.start, result.end].filter(Boolean).map(point => ({ x: point.sim - offset, y: point.altitude,
+        label: `${label(segment)}\nInterpolated crossing ${point.altitude} ft\nSimulation time ${fmt(point.sim)} s · Line ${point.left}/${point.right}` }))
+      return [line, { color, markers: true, dashed, points: endpoints }]
+    })
+    const boundaries = mode === 'profile' && selectedRecord ? [selectedRecord.settings.lower, selectedRecord.settings.upper] : []
+    profile.update({ title, xLabel: actualX, yLabel: actualY, series, boundaries,
+      empty: aligned && xKey === 'sim' ? 'No visible segment crosses the start altitude.' : 'Import a file or select a segment containing this field.' })
+    $('plot-png').disabled = !profile.locations.length
+    $('profile-title').textContent = title
+    $('profile-description').textContent = selectedRecord
+      ? `${scope === 'selected' ? label(selectedRecord.segment) : scope === 'compare' ? 'Compare segments' : 'File overview'} · ${altLabel(selectedRecord.key)}`
+      : 'Import a log to plot altitude against flight time.'
+    $('profile-detail').replaceChildren()
+    if (selectedRecord) {
+      const { info, key } = selectedRecord
+      const source = element('p', altLabel(key), 'detail-pill')
+      source.append(help('Altitude source', `Plotting ${info.first?.source[key]?.name ?? 'an unmapped column'}. Pressure altitude uses standard pressure. MSL altitude is measured above mean sea level. Switch sources in Analysis settings.`))
+      const min = info.profile.min ?? info.first?.[key]
+      const max = info.profile.max ?? info.last?.[key]
+      $('profile-detail').append(element('strong', finite(min) && min === max ? `${fmt(min)} ft` : `${signedRange(min, max)} ft`, 'detail-range'), source)
+      if (info.spikes) {
+        const note = element('p', `${info.spikes} altitude spikes`, 'detail-pill detail-warn')
+        note.append(help('Altitude spike', 'Altitude changes abruptly and returns to its previous level in the next sample. Review or exclude the spike separately.'))
+        $('profile-detail').append(note)
+      }
+    }
+    if (compatibleAltitudes.size > 1) $('profile-detail').append(element('p', 'The legend identifies the altitude source for each segment.', 'detail-note'))
+    if (mode === 'flow' && !volumeOnly && volumeBranches.some(record => !record.rows.some(row => finite(row.flow))))
+      $('profile-detail').append(element('p', 'Some segments need a conversion factor to display mass flow.', 'detail-note'))
+  }
+
+  function renderVisibility(current) {
+    const list = $('visibility')
+    list.replaceChildren()
+    if (!current.length) list.append(element('p', 'Waiting for data.'))
+    for (const { file, segment } of current.filter(record => record.segment !== selected && !record.excluded)) {
+      const item = field(list, `plot-${segment.id}`, `${label(segment)} [${file.id}]`, segment.visible, 'checkbox')
+      const swatch = element('span', null, 'swatch')
+      const mark = element('canvas')
+      mark.width = 20
+      mark.height = 8
+      const ctx = mark.getContext('2d')
+      ctx.strokeStyle = Charts.color(segment.id - 1)
+      ctx.lineWidth = 3
+      if (segment.meta.mode === 'managed ECON') ctx.setLineDash([5, 3])
+      ctx.beginPath()
+      ctx.moveTo(0, 4)
+      ctx.lineTo(20, 4)
+      ctx.stroke()
+      swatch.append(mark)
+      item.after(swatch)
+      item.addEventListener('change', () => {
+        segment.visible = item.checked
+        $('plot-scope').value = 'compare'
+        audit('Change chart visibility', file, segment, { visible: item.checked })
+        renderProfile(current)
+      })
+    }
+  }
+
+  function renderFiles() {
+    const select = $('active-file')
+    options(select, files.length ? files.map(file => [file.id, `[${file.id}] ${file.name}`]) : [['', 'No file loaded']], activeFile?.id)
+    select.disabled = !files.length
+    $('file-choice').hidden = files.length < 2
+    $('drop').classList.toggle('has-data', Boolean(activeFile))
+    $('mast-meta').textContent = batch === demoBatch ? 'Synthetic example' :
+      files.length ? `Batch: ${files.length} files` : 'X‑Plane 12 Data Output'
+    $('batch').textContent = batch === demoBatch ? 'Synthetic data · 3 climbs' :
+      activeFile ? `${activeFile.name} · ${fmt(activeFile.projected.length)} samples` : 'Drop X‑Plane data.txt here'
+    const facts = $('file-facts')
+    facts.replaceChildren()
+    if (!activeFile) return
+    const file = activeFile
+    const rows = file.projected
+    const range = key => {
+      let min = Infinity, max = -Infinity
+      for (const row of rows) {
+        if (!finite(row[key])) continue
+        min = Math.min(min, row[key])
+        max = Math.max(max, row[key])
+      }
+      return signedRange(min, max) + ' s'
+    }
+    for (const [key, value] of [['File', file.name], ['Size', fmt(file.size) + ' B'], ['Lines', fmt(file.lineCount)],
+      ['Fields', file.columns.length], ['Samples', fmt(rows.length)], ['Time', range('clock')], ['Simulation time', range('sim')],
+      ['Gap threshold', fmt(file.gap) + ' s'], ['Parsing warnings', file.warnings.length]]) {
+      const item = element('div', null, 'fact-item')
+      item.append(element('span', key, 'fact-label'), element('strong', String(value), 'fact-value'))
+      facts.append(item)
+    }
+  }
+
+  function renderSegments(current) {
+    const list = $('segment-list')
+    const items = current.filter(record => record.file === activeFile).sort((a, b) => a.segment.startLine - b.segment.startLine)
+    const recommendation = Core.recommend(items.filter(record => !record.excluded))
+    const suggested = items.map(record => Core.exclusionReason(record, recommendation?.record, items))
+    $('segment-count').textContent = items.length ? `${items.length} segments · ${items.filter(item => item.excluded).length} excluded` : ''
+    const scrollTop = list.scrollTop
+    list.replaceChildren(...items.map(({ file, segment, info, key, excluded, status }, index) => {
+      const card = button('', () => {
+        selected = segment
+        $('plot-scope').value = 'selected'
+        render()
+        list.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
+      })
+      card.className = 'segment-card'
+      card.dataset.plotSegment = segment.id
+      card.setAttribute('aria-pressed', String(segment === selected))
+      const title = element('span', label(segment), 'segment-name')
+      const swatch = element('canvas', null, 'segment-swatch')
+      swatch.width = 24
+      swatch.height = 24
+      swatch.setAttribute('aria-hidden', 'true')
+      const context = swatch.getContext('2d')
+      context.fillStyle = excluded ? '#7b8794' : Charts.color(segment.id - 1)
+      context.beginPath()
+      context.arc(12, 12, 9, 0, 2 * Math.PI)
+      context.fill()
+      title.prepend(swatch)
+      card.append(title)
+      const height = info.profile.min === null ? info.first?.[key] : null
+      const telemetry = element('span', null, 'segment-range segment-telemetry')
+      telemetry.append(
+        element('span', info.count === 1 ? '1 sample' : `${fmt(info.profile.duration)} s`, 'seg-dur'),
+        element('span', ' · ', 'seg-sep'),
+        element('span', `${finite(height) ? fmt(height) : signedRange(info.profile.min, info.profile.max)} ft`, 'seg-alt')
+      )
+      card.append(telemetry)
+      card.append(element('span', segment.startLine === segment.endLine ? `Line ${segment.startLine}` :
+        `Lines ${segment.startLine}–${segment.endLine}`, 'segment-range segment-lines'))
+      const item = element('div', null, 'segment-item')
+      item.classList.toggle('selected', segment === selected)
+      item.classList.toggle('excluded', excluded)
+      item.append(card)
+      const reason = suggested[index]
+      const recommended = !excluded && !reason && items.length > 1 && recommendation?.record.segment === segment
+      const pillClass = excluded ? 'segment-state state-excluded'
+        : reason ? 'review-label state-warn'
+        : recommended ? 'segment-state state-recommended'
+        : status === 'valid' ? 'segment-state state-valid'
+        : 'segment-state'
+      const tag = element('span', excluded ? 'Excluded' : reason ? 'Review for exclusion' : recommended ? 'Review first' : status === 'valid' ? 'Valid climb' : 'Included', pillClass)
+      if (excluded || reason) tag.append(help('Reason for exclusion', segment.excludedReason || reason))
+      else if (recommended) tag.append(help('Reason for recommendation', recommendation.reason))
+      const tags = element('div', null, 'segment-tags')
+      tags.append(tag)
+      if (segment.experiment && !excluded) {
+        const target = Core.number(String(segment.meta.targetIas ?? ''))
+        const text = segment.meta.mode === 'managed ECON' ? 'ECON' : finite(target) ? `${target} KIAS` : 'Other'
+        tags.append(element('span', text, 'segment-meta-pill'))
+      }
+      const footer = element('div', null, 'segment-footer')
+      const edit = button('Edit', () => focusEditor(segment))
+      edit.className = 'segment-action segment-edit'
+      edit.setAttribute('aria-label', `Edit ${label(segment)}`)
+      const toggle = button(excluded ? 'Restore' : 'Exclude', () => {
+        const previousReason = segment.excludedReason
+        segment.excludedReason = excluded ? '' : reason || 'Excluded manually.'
+        audit(excluded ? 'Restore segment' : 'Exclude segment', file, segment, { reason: excluded ? previousReason : segment.excludedReason })
+        if (!excluded && selected === segment) {
+          selected = recommendedSegment(file)
+          $('plot-scope').value = 'all'
+        }
+        render()
+        $('segment-feedback').textContent = `${label(segment)} ${excluded ? 'restored' : 'excluded'}.`
+        list.querySelector(`[data-segment="${segment.id}"]`)?.focus({ preventScroll: true })
+      })
+      toggle.dataset.segment = segment.id
+      toggle.className = 'segment-action segment-toggle'
+      toggle.setAttribute('aria-label', `${excluded ? 'Restore' : 'Exclude'} ${label(segment)}`)
+      footer.append(tags, edit, toggle)
+      item.append(footer)
+      return item
+    }))
+    if (!items.length) list.append(element('p', activeFile ? 'No segments available in this file.' : 'Import a file to see its flight segments.', 'segment-empty'))
+    list.scrollTop = scrollTop
+  }
+
+  function editSegment(record) {
+    const container = $('segment-editor')
+    container.replaceChildren()
+    if (!record) {
+      container.append(element('p', 'Select a flight segment on the left.'))
+      return
+    }
+    const { file, segment } = record
+    const { info, key } = record
+    const diagnostics = element('p', `Lines ${segment.startLine}–${segment.endLine} · ${info.count} samples`, 'muted')
+    diagnostics.append(help('Segment details',
+      `Simulation time: ${signedRange(info.first?.sim, info.last?.sim)} s. Altitude: ${signedRange(info.first?.[key], info.last?.[key])} ft. Segment starts because of: ${segment.reasons.join(', ')}. Time reset: ${info.reset ? 'Yes' : 'No'}. Long gap: ${info.largeGap ? 'Yes' : 'No'}. Samples missing optional fields: ${info.missing}. Available readings are shown.`))
+    const head = element('div', null, 'page-intro editor-head')
+    head.append(element('h2', label(segment)), diagnostics)
+    container.append(head)
+    const peers = file.segments.filter(item => !item.deleted).toSorted((a, b) => a.startLine - b.startLine)
+    const next = peers[peers.indexOf(segment) + 1]
+    const form = element('form', null, 'form-grid')
+    field(form, 'name', 'Segment name', segment.name, 'text', { required: '' })
+    field(form, 'start', 'First source line', segment.startLine, 'number', { min: 1, step: 1, required: '' })
+    field(form, 'end', 'Last source line', segment.endLine, 'number', { min: 1, step: 1, required: '' })
+    field(form, 'experiment', 'Mark as trial', segment.experiment, 'checkbox')
+    field(form, 'include', 'Include in summary if valid', segment.include, 'checkbox')
+    const actions = element('div', null, 'full actions')
+    const save = element('button', 'Save segment and trial', 'primary')
+    save.type = 'submit'
+    const merge = button('Merge with next', () => {
+      if (!next) return
+      audit('Merge adjacent segments', file, segment, { previous: structuredClone(segment), absorbed: structuredClone(next),
+        result: [segment.startLine, next.endLine] })
+      segment.endLine = next.endLine
+      next.deleted = true
+      render()
+    })
+    merge.disabled = !next
+    const split = button('Split at line', () => {
+      const line = form.elements.split.valueAsNumber
+      const index = file.rowIndex.get(line)
+      if (index === undefined || line <= segment.startLine || line > segment.endLine) {
+        error.textContent = 'Choose a valid sample after the first line of this segment.'
+        return
+      }
+      const after = newSegment({ startLine: line, endLine: segment.endLine, reasons: ['Manual split'] })
+      const previous = segment.endLine
+      segment.endLine = file.projected[index - 1].line
+      file.segments.push(after)
+      audit('Manual split', file, segment, { previousEnd: previous, newEnd: segment.endLine, created: structuredClone(after) })
+      render()
+    })
+    const remove = button('Remove segment', () => {
+      audit('Remove segment', file, segment, structuredClone(segment))
+      segment.deleted = true
+      selected = peers.find(item => item !== segment) ?? null
+      render()
+    })
+    actions.append(save)
+    const segmentTools = element('details', null, 'full edit-tools')
+    segmentTools.append(element('summary', 'Split, merge or remove'))
+    const tools = element('div', null, 'actions')
+    field(tools, 'split', 'Split line (start of new segment)', '', 'number', { min: 1, step: 1 })
+    tools.append(split, merge, remove)
+    segmentTools.append(tools)
+    const error = element('p', '', 'full')
+    error.setAttribute('role', 'alert')
+    const metaSection = element('details', null, 'full')
+    metaSection.open = segment.experiment
+    metaSection.append(element('summary', 'Trial metadata and quality'))
+    const metaForm = element('div', null, 'form-grid')
+    for (const [name, title, type] of metadata) {
+      field(metaForm, name, title, segment.meta[name], type, type === 'number' && !['lower','upper'].includes(name) ? { min: 0 } : {})
+    }
+    const mode = metaForm.querySelector('[name=mode]')
+    const target = metaForm.querySelector('[name=targetIas]')
+    const syncMode = () => { target.disabled = mode.value === 'managed ECON' }
+    mode.addEventListener('change', syncMode)
+    syncMode()
+    form.elements.experiment.addEventListener('change', () => { if (form.elements.experiment.checked) metaSection.open = true })
+    field(metaForm, 'override', 'Quality override', segment.override, [['', 'Automatic assessment'], ...statuses])
+    field(metaForm, 'overrideReason', 'Reason for override', segment.overrideReason)
+    metaSection.append(metaForm)
+    form.append(metaSection, actions, segmentTools, error)
+    form.addEventListener('submit', event => {
+      event.preventDefault()
+      const values = new FormData(form)
+      const startLine = Number(values.get('start'))
+      const endLine = Number(values.get('end'))
+      const invalid = !file.rowIndex.has(startLine) || !file.rowIndex.has(endLine) || startLine > endLine ||
+        peers.some(item => item !== segment && startLine <= item.endLine && endLine >= item.startLine)
+      if (invalid) {
+        error.textContent = 'Use valid samples for both endpoints. Segments must not overlap.'
+        return
+      }
+      const meta = Object.fromEntries(metadata.map(([key, , kind]) => {
+        const value = values.get(key)?.trim() ?? ''
+        return [key, kind === 'number' ? Core.number(value) : value]
+      }))
+      const override = values.get('override')
+      const overrideReason = values.get('overrideReason').trim()
+      if ((override || segment.override !== override) && !overrideReason) {
+        error.textContent = 'Give a reason for overriding the quality assessment.'
+        return
+      }
+      if (!((meta.upper ?? file.settings.upper) > (meta.lower ?? file.settings.lower))) {
+        error.textContent = 'The end altitude must exceed the start altitude.'
+        return
+      }
+      const previous = structuredClone(segment)
+      Object.assign(segment, { startLine, endLine, meta, name: values.get('name').trim() || segment.name,
+        experiment: values.has('experiment'), include: values.has('include'), override, overrideReason })
+      audit('Edit segment, trial and quality', file, segment, { previous, current: structuredClone(segment) })
+      render()
+      $('segment-editor-status').textContent = 'Saved.'
+    })
+    const status = element('p', '', 'muted')
+    status.id = 'segment-editor-status'
+    status.setAttribute('role', 'status')
+    container.append(form, status)
+  }
+
+  function settingsForm(file) {
+    const form = $('settings')
+    form.replaceChildren()
+    form.onsubmit = null
+    if (!file) return
+    const settings = file.settings
+    field(form, 'lower', 'Start (ft)', settings.lower, 'number', { required: '' })
+    field(form, 'upper', 'End (ft)', settings.upper, 'number', { required: '' })
+    field(form, 'altitude', 'Altitude source', settings.altitude, [['auto', 'Automatic · Prefer pressure altitude'], ...['pressure','msl','custom'].map(key => [key, altLabel(key)])])
+    field(form, 'acceptMsl', 'Accept MSL as a proxy', settings.acceptMsl, 'checkbox')
+    const fuelInput = field(form, 'kgPerGallon', 'Fuel mass per US gallon (kg/US gal)', settings.kgPerGallon, 'number', { min: '0.000001' })
+    fuelInput.parentElement.querySelector('.field-title').append(help('Fuel conversion', 'The log records fuel flow in gallons per hour. Enter a verified conversion factor to cross-check fuel use. Without it, raw plots, climb time and tank readings remain available.'))
+    const gapInput = field(form, 'gapSeconds', 'Gap threshold (s, blank for automatic)', settings.gapSeconds, 'number', { min: '0.000001' })
+    gapInput.parentElement.querySelector('.field-title').append(help('Gap threshold', 'A gap longer than this may start a new segment. Simulation time takes priority so loading and pauses do not split a flight.'))
+    field(form, 'fuelToleranceKg', 'Absolute fuel tolerance (kg)', settings.fuelToleranceKg, 'number', { min: 0, required: '' })
+    field(form, 'fuelTolerancePercent', 'Relative fuel tolerance (%)', settings.fuelTolerancePercent, 'number', { min: 0, required: '' })
+    const action = element('button', 'Apply settings', 'primary')
+    const resetSegments = button('Re-detect segments', () => {
+      if (!window.confirm('This will archive the current segments and labels. Continue?')) return
+      const ranges = Core.detectSegments(file.projected, file.key, file.gap)
+      const previous = file.segments.filter(item => !item.deleted)
+      previous.forEach(item => { item.deleted = true })
+      const next = ranges.map(range => newSegment(range))
+      file.segments.push(...next)
+      selected = recommendedSegment(file)
+      audit('Re-detect segments', file, null, { previous: structuredClone(previous), current: structuredClone(next) })
+      render()
+    })
+    const info = element('p', `Current source: ${altLabel(file.key)}.`, 'full')
+    if (file.key === 'msl' && !settings.acceptMsl) info.textContent += ' Confirm that MSL is suitable for determining the climb boundaries.'
+    if (Object.values(file.mapping).some(item => item.column && ['gal/h','L/h'].includes(item.unit)) && !settings.kgPerGallon)
+      info.textContent += ' Enter a measured or known mass conversion factor to compare volumetric flow with the change in tank contents.'
+    const formActions = element('div', null, 'full actions setting-actions')
+    formActions.append(action, resetSegments)
+    form.append(formActions, info)
+    form.onsubmit = event => {
+      event.preventDefault()
+      const values = new FormData(form)
+      const next = Object.fromEntries(['lower','upper','gapSeconds','kgPerGallon','fuelToleranceKg','fuelTolerancePercent'].map(key =>
+        [key, Core.number(values.get(key))]))
+      Object.assign(next, { altitude: values.get('altitude'), acceptMsl: values.has('acceptMsl') })
+      if (!(next.upper > next.lower)) {
+        info.textContent = 'The end altitude must exceed the start altitude.'
+        return
+      }
+
+      if (!finite(next.fuelToleranceKg)) next.fuelToleranceKg = Core.defaults.fuelToleranceKg
+      if (!finite(next.fuelTolerancePercent)) next.fuelTolerancePercent = Core.defaults.fuelTolerancePercent
+      audit('Change analysis settings', file, null, { previous: file.settings, current: next })
+      file.settings = next
+      recalibrate(file)
+      render()
+    }
+  }
+
+  function mappingForm(file) {
+    const mapping = $('mapping')
+    mapping.replaceChildren()
+    $('preview').replaceChildren()
+    if (!file) return
+    const form = element('form')
+    const grid = element('div', null, 'form-grid')
+    const available = [['', 'Unmapped'], ...file.columns.map(column =>
+      [column.id, column.name + (column.occurrence > 1 ? ` [${column.occurrence}]` : '')])]
+    for (const [key, [name]] of Object.entries(Fields.fields)) {
+      const group = element('div', null, 'mapping-pair')
+      field(group, key, name, file.mapping[key].column, available)
+      field(group, key + 'Unit', 'Source unit', file.mapping[key].unit, Fields.units[key])
+      grid.append(group)
+    }
+    form.append(grid, element('button', 'Apply mapping', 'primary'))
+    form.addEventListener('submit', event => {
+      event.preventDefault()
+      const inputs = new FormData(form)
+      const next = Object.fromEntries(Object.keys(Fields.fields).map(key =>
+        [key, { column: inputs.get(key), unit: inputs.get(key + 'Unit') }]))
+      audit('Change field mapping', file, null, { previous: file.mapping, current: next })
+      file.mapping = next
+      recalibrate(file)
+      render()
+    })
+    mapping.append(form)
+    const preview = file.rows[0]
+    const columns = file.blocks[preview?.block ?? 0]?.columns ?? []
+    const indexes = new Map(columns.map((column, index) => [column.id, index]))
+    table($('preview'), ['Source column', 'Mapped field', preview ? `Line ${preview.line} value` : 'Raw value'], file.columns.map(column => [
+      column.name + (column.occurrence > 1 ? ` [${column.occurrence}]` : ''),
+      Object.keys(file.mapping).filter(key => file.mapping[key].column === column.id).map(key => Fields.fields[key][0]).join(', ') || 'Keep original column',
+      preview?.rawCells[indexes.get(column.id)] || '—',
+    ]))
+  }
+
+  const localTime = iso => {
+    if (!iso) return '—'
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return String(iso)
+    const pad = value => String(value).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+      `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  }
+
+  function summary(action, detail, segmentId, fileId) {
+    const text = value => {
+      if (value == null) return '—'
+      if (Array.isArray(value)) return value.map(text).join(', ')
+      if (typeof value === 'object') return value.label ?? value.name ?? value.id ?? '—'
+      return String(value)
+    }
+    if (detail == null) return '—'
+    if (Array.isArray(detail)) {
+      const segments = detail.filter(item => item?.start != null && item?.end != null)
+      if (segments.length) return `Segments: ${segments.map(item => `Line ${item.start}–${item.end}`).join(', ')}`
+      return detail.length ? text(detail) : '—'
+    }
+    if (typeof detail !== 'object') return String(detail)
+    if (detail.reason !== undefined) return String(detail.reason || 'restored')
+    if (detail.visible !== undefined) return detail.visible ? 'Show in comparison' : 'Hide from comparison'
+    if (detail.previous !== undefined || detail.current !== undefined)
+      return `Before: ${text(detail.previous)} → After: ${text(detail.current)}`
+    if (detail.result) return `Merged into ${text(detail.result)}`
+    if (detail.newEnd !== undefined) return `New segment: lines ${detail.created?.startLine ?? '?'}–${detail.created?.endLine ?? '?'}, original segment ends at line ${detail.newEnd}`
+    return Object.entries(detail).slice(0, 3).map(([key, value]) => `${key}: ${text(value)}`).join('; ')
+  }
+
+  function warningPanel(file) {
+    const warnings = file?.warnings ?? []
+    $('warning-title').textContent = `Parsing warnings (${warnings.length})`
+    $('warning-download').disabled = !warnings.length
+    if (warnings.some(item => item.line === null)) {
+      $('warning-panel').open = true
+    }
+    const rows = warnings.slice(0, 40).map(item => [item.line, item.message, item.raw])
+    table($('warnings'), ['Line', 'Warning', 'Source text'], rows, 'No parsing warnings.')
+    if (warnings.length > rows.length) $('warnings').append(element('p', 'Showing the first 40 warnings. Download all flagged rows for details.'))
+    table($('history'), ['Time', 'Action', 'File', 'Segment', 'Change'], history.slice(-30).toReversed().map(item =>
+      [localTime(item.time), item.action, item.fileId, item.segmentId,
+        summary(item.action, item.detail, item.segmentId, item.fileId)]), 'No changes yet.')
+    if (history.length > 30) $('history').append(element('p', 'Showing the last 30 changes. The metadata JSON contains the full log.'))
+  }
+
+  const summaryColumns = [
+    ['mode', 'Speed mode'], ['target', 'Target IAS (kt)'], ['altitude', 'Altitude source'], ['lower', 'Start (ft)'], ['upper', 'End (ft)'],
+    ['count', 'Trials'], ['valid', 'Valid repeats'], ['time.mean', 'Mean time (s)'], ['time.sd', 'Time SD (s)'],
+    ['time.min', 'Min. time (s)'], ['time.max', 'Max. time (s)'], ['fuel.mean', 'Mean fuel used (kg)'], ['fuel.sd', 'Fuel used SD (kg)'],
+    ['fuel.min', 'Min. fuel used (kg)'], ['fuel.max', 'Max. fuel used (kg)'], ['integral.mean', 'Mean integrated fuel (kg)'],
+    ['vvi.mean', 'Mean vertical speed (ft/min)'], ['timeVs300', 'Time difference vs 300 KIAS (s)'], ['fuelVs300', 'Fuel difference vs 300 KIAS (kg)'],
+  ]
+  const property = (row, path) => path.split('.').reduce((value, key) => value?.[key], row)
+
+  function renderResults(current) {
+    const record = current.find(item => item.segment === selected)
+    const results = $('run-results')
+    results.replaceChildren()
+    if (record) {
+      const { result, segment, file, status } = record
+      const complete = finite(result.duration)
+
+      const provisional = status === 'incomplete' && complete && file.key === 'msl' && !file.settings.acceptMsl
+      const headlines = {
+        altitude_boundary_missing: 'The flight does not cover the selected altitude range',
+        incomplete: 'Incomplete climb results',
+        missing_data: complete ? 'Time available; some readings are missing' : 'Insufficient data to calculate climb time',
+        time_reset: 'Time reset within the interval',
+        large_gap: 'Gap in the climb record',
+        inconsistent_fuel: 'Check the fuel readings',
+        manually_excluded: 'Excluded from summary',
+        valid: 'Climb results available',
+      }
+      const headingClass = provisional ? 'run-heading status-warn'
+        : status === 'valid' ? 'run-heading status-valid'
+        : ['altitude_boundary_missing', 'incomplete'].includes(status) ? 'run-heading status-warn'
+        : status === 'manually_excluded' ? 'run-heading status-muted'
+        : 'run-heading status-bad'
+      const heading = element('p', provisional ? 'Provisional MSL results. Confirm the altitude source to include them in the summary.' : headlines[status] ?? statusLabel(status), headingClass)
+      const notes = [...result.notes, segment.override && `Automatic assessment: ${statusLabel(result.status)}. Reason for override: ${segment.overrideReason}.`,
+        (segment.excludedReason || segment.meta.excludeReason) && `Reason for exclusion: ${segment.excludedReason || segment.meta.excludeReason}`].filter(Boolean)
+      if (notes.length) heading.append(help('Result notes', notes.join('\n')))
+      const header = element('div', null, 'result-header')
+      header.append(element('h2', label(segment)), heading)
+      results.append(header)
+      const indicators = element('div', null, 'result-metrics')
+      for (const [name, value, tone] of [
+        ['Altitude range', `${fmt(record.settings.lower)}–${fmt(record.settings.upper)} ft`, ''],
+        ['Climb time', complete ? `${fmt(result.duration)} s` : '—', 'metric-primary'],
+        ['Fuel used (tanks)', finite(result.fuelUsed) ? `${fmt(result.fuelUsed)} kg` : '—', 'metric-primary'],
+        ['Integrated fuel flow', finite(result.integrated) ? `${fmt(result.integrated)} kg` : '—', 'metric-secondary'],
+      ]) {
+        const cell = element('div', null, tone ? `metric-card ${tone}` : 'metric-card')
+        cell.append(element('span', name), element('strong', value))
+        indicators.append(cell)
+      }
+      results.append(indicators)
+      if (notes.length) {
+        const callout = element('div', null, status === 'valid' && !provisional ? 'result-callout callout-info' : 'result-callout')
+        for (const note of notes) callout.append(element('p', note))
+        results.append(callout)
+      }
+      const values = element('div')
+      table(values, ['Metric', 'Result', 'Metric', 'Result', 'Metric', 'Result'], Array.from({ length: Math.ceil(metrics.length / 3) }, (_, index) =>
+        metrics.slice(index * 3, index * 3 + 3).flatMap(([key, title]) => [title, fmt(result[key])])))
+      const edges = element('div')
+      table(edges, ['Boundary', ...endpoints.map(([, title]) => title)], ['start', 'end'].map((edge, index) =>
+        [index ? 'end' : 'start', ...endpoints.map(([name]) => fmt(result[edge]?.[name]))]))
+      const source = element('details')
+      source.append(element('summary', 'View original samples at each boundary'))
+      const sourceTable = element('div')
+      table(sourceTable, ['Boundary', 'Line', 'Source record'], ['start','end'].flatMap(edge => {
+        const point = result[edge]
+        return point ? [point.left, point.right].map(line => [edge === 'start' ? 'start' : 'end', line,
+          file.projected[file.rowIndex.get(line)].raw]) : []
+      }))
+      source.append(sourceTable)
+      if (result.start || result.end || complete) {
+        const details = element('details')
+        const caption = element('summary', 'Calculation details')
+        details.append(caption, values, edges, source)
+        results.append(details)
+      }
+    } else results.append(element('p', 'Select a flight segment on the left.'))
+    const experiments = current.filter(item => item.segment.experiment)
+    const comparable = experiments.filter(item => item.measurable && item.status === 'valid')
+    table($('included-results'), ['Trial', 'Speed mode', 'Target IAS', 'CI', 'Initial mass (kg)', 'Start (ft)', 'End (ft)',
+      'Time (s)', 'Fuel used (kg)', 'Integrated fuel (kg)', 'Difference (kg)', 'Mean vertical speed (ft/min)', 'Data quality', 'Included'], comparable.map(item => {
+      const { segment, result, settings } = item
+      return [label(segment), segment.meta.mode, segment.meta.mode === 'managed ECON' ? null : fmt(segment.meta.targetIas),
+        fmt(segment.meta.ci), fmt(result.start?.mass), fmt(settings.lower), fmt(settings.upper),
+        fmt(result.duration), fmt(result.fuelUsed), fmt(result.integrated), fmt(result.fuelDelta), fmt(result.meanVvi),
+        segment.meta.rating || statusLabel(item.status), item.included ? 'Yes' : 'No']
+    }), 'No valid trials. Select “Mark as trial” under Segments and trials and check the quality assessment.')
+    const summary = Core.summarize(experiments)
+    table($('summary-results'), summaryColumns.map(([, title]) => title), summary.map(row => summaryColumns.map(([key]) => {
+      const value = property(row, key)
+      return key === 'altitude' ? altLabel(value) : finite(value) ? fmt(value) : value
+    })), 'No trials marked yet.')
+    const eligible = experiments.filter(item => item.included)
+    const groups = new Map()
+    for (const item of eligible) {
+      const key = JSON.stringify([item.key, item.settings.lower, item.settings.upper])
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(item)
+    }
+    const series = []
+    for (const group of groups.values()) {
+      const points = group.map(({ result, segment, file, key }) => ({
+        x: result.duration, y: result.fuelUsed, duration: result.duration, fuelUsed: result.fuelUsed, segment,
+        label: `${label(segment)} [${file.id}]\n${segment.meta.mode} · ${altLabel(key)}\n${fmt(result.duration)} s · ${fmt(result.fuelUsed)} kg`,
+      }))
+      const first = group[0]
+      const frontier = Core.pareto(points)
+      series.push({ name: `Pareto · ${altLabel(first.key)} ${first.settings.lower}–${first.settings.upper} ft`,
+        color: '#385c5c', width: 1, points: frontier })
+      for (const point of points) series.push({
+        color: Charts.color(point.segment.id - 1), markers: true, dashed: point.segment.meta.mode === 'managed ECON', points: [point],
+      })
+    }
+    $('pareto-note').textContent = 'Open circles indicate ECON. Each altitude source and interval has its own Pareto frontier.'
+    $('pareto-png').disabled = !series.length
+    comparison.update({ title: 'Time vs fuel: Pareto frontier', xLabel: 'Climb time (s)', yLabel: 'Fuel used (tanks) (kg)', series,
+      empty: 'Include at least one valid trial to display the chart.' })
+  }
+
+  let current = []
+  function render() {
+    current = records()
+    $('work-pages').hidden = !activeFile
+    $('batch-results').hidden = !current.some(record => record.segment.experiment)
+    $('overlay').hidden = current.length < 2
+    $('align').disabled = !current.find(record => record.segment === selected)?.result.start
+    if ($('align').disabled) $('align').checked = false
+    renderFiles()
+    renderVisibility(current)
+    renderProfile(current)
+    renderSegments(current)
+    editSegment(current.find(record => record.segment === selected))
+    settingsForm(activeFile)
+    mappingForm(activeFile)
+    warningPanel(activeFile)
+    renderResults(current)
+    for (const node of $('exports').querySelectorAll('button')) node.disabled = !files.length
+  }
+
+  function download(data, type, name) {
+    const blob = data instanceof Blob ? data : new Blob([data], { type })
+    const url = URL.createObjectURL(blob)
+    const link = element('a')
+    link.href = url
+    link.download = name
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 3000)
+  }
+
+  function exportRaw() {
+    const headers = ['file_id','file_name','original_line','output_block','dataset_id','segment_id','experiment_label','clock_s','sim_s',
+      'altitude_type','altitude_ft','pressure_altitude_ft','msl_altitude_ft','ias_kt','tas_kt','mach','vvi_fpm','fuel_kg',
+      'ff1_kg_h','ff2_kg_h','total_ff_kg_h','total_mass_kg','latitude_deg','longitude_deg','source_values','unknown_fields','warnings']
+    const rows = files.flatMap(file => {
+      const byLine = new Map()
+      for (const record of current.filter(item => item.file === file)) {
+        for (const row of record.rows) byLine.set(row.line, record.segment)
+      }
+      return file.projected.map(row => {
+        const segment = byLine.get(row.line)
+        return [file.id,file.name,row.line,row.block + 1,file.blocks[row.block].dataset,segment?.id,
+          segment?.experiment ? label(segment) : null,row.clock,row.sim,file.key,row[file.key],row.pressure,row.msl,
+          row.ias,row.tas,row.mach,row.vvi,row.fuel,row.ff1,row.ff2,row.flow,row.mass,row.lat,row.lon,row.source,row.unknown,
+          [...row.warnings, ...(row.altitudeSpike ? ['Isolated altitude spike'] : []),
+            ...(segment?.excludedReason ? ['Segment excluded: ' + segment.excludedReason] : [])].join('; ')]
+      })
+    })
+    return Core.csv(headers, rows)
+  }
+
+  function exportRuns() {
+    const headers = ['file_id','file_name','segment_id','segment_name','segment_start_line','segment_end_line','experiment_label',
+      'altitude_type','analysis_lower_ft','analysis_upper_ft','kg_per_us_gal','gap_threshold_s','fuel_tolerance_kg','fuel_tolerance_percent',
+      'quality_state','automatic_state','override_reason','included','quality_notes','segment_exclusion_reason',
+      ...metadata.map(([key]) => 'meta_' + key),
+      ...['start','end'].flatMap(edge => endpoints.map(([key]) => `${edge}_${key}`)), ...metrics.map(([key]) => key)]
+    const rows = current.filter(item => item.segment.experiment).map(({ file, segment, result, settings, key, status, included }) => [
+      file.id,file.name,segment.id,segment.name,segment.startLine,segment.endLine,label(segment),key,settings.lower,settings.upper,
+      settings.kgPerGallon,file.gap,settings.fuelToleranceKg,settings.fuelTolerancePercent,status,result.status,segment.overrideReason,
+      included,result.notes.join('; '),segment.excludedReason,...metadata.map(([name]) => segment.meta[name]),
+      ...['start','end'].flatMap(edge => endpoints.map(([name]) => result[edge]?.[name])), ...metrics.map(([metric]) => result[metric]),
+    ])
+    return Core.csv(headers, rows)
+  }
+
+  function exportSummary() {
+    const summary = Core.summarize(current.filter(item => item.segment.experiment))
+    return Core.csv(summaryColumns.map(([, title]) => title), summary.map(row => summaryColumns.map(([key]) => {
+      const value = property(row, key)
+
+      if (key === 'altitude') return altLabel(value)
+      return value
+    })))
+  }
+
+  function exportMeta() {
+    return JSON.stringify({ exportedAt: new Date().toISOString(), fieldMappingVersion: Fields.VERSION,
+      files: files.map(file => ({ id: file.id, name: file.name, size: file.size, lineCount: file.lineCount, parsedAt: file.parsedAt,
+        mapping: file.mapping, settings: file.settings, activeAltitude: file.key, gapSecondsUsed: file.gap,
+        blocks: file.blocks, segments: file.segments, warnings: file.warnings })),
+      results: current.filter(record => record.segment.experiment).map(record => ({
+        fileId: record.file.id, segmentId: record.segment.id, settings: record.settings,
+        result: record.result, status: record.status, included: record.included,
+      })), history }, null, 2)
+  }
+
+  async function importFiles(selection) {
+    if (importing || !selection.length) return
+    if (batch === demoBatch) switchBatch(mainBatch)
+    importing = true
+    $('pick').disabled = true
+    $('sample').disabled = true
+    const errors = []
+    try {
+      for (const file of selection) {
+        message(`Reading ${file.name}…`)
+        try {
+          const parsed = add(await file.text(), file.name, file.size)
+          if (parsed.duplicateOf) errors.push(`${file.name} matches [${parsed.duplicateOf.id}] in name and size. Imported separately as [${parsed.id}] . Check for double counting.`)
+          if (parsed.warnings.some(item => item.line === null)) errors.push(`${file.name} contains no readable flight records. Select the original X‑Plane data.txt. See Raw data for details.`)
+        }
+        catch (error) { errors.push(`${file.name} could not be read (${error.message})`) }
+      }
+      message(errors.join('; '))
+      render()
+    } finally {
+      importing = false
+      $('pick').disabled = false
+      $('sample').disabled = false
+      $('files').value = ''
+    }
+  }
+
+  $('pick').addEventListener('click', () => $('files').click())
+  $('files').addEventListener('change', () => importFiles([...$('files').files]))
+  const drop = $('drop')
+  drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('drag') })
+  drop.addEventListener('dragleave', event => { if (!drop.contains(event.relatedTarget)) drop.classList.remove('drag') })
+  drop.addEventListener('drop', event => {
+    event.preventDefault()
+    drop.classList.remove('drag')
+    importFiles([...event.dataTransfer.files])
+  })
+  document.addEventListener('dragover', event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() })
+  document.addEventListener('drop', event => { if (event.dataTransfer.files.length) event.preventDefault() })
+  $('sample').addEventListener('click', () => {
+    if (batch === demoBatch) {
+      switchBatch(mainBatch)
+      message('')
+      render()
+      return
+    }
+    switchBatch(demoBatch)
+    if (files.length) {
+      message('Switched to synthetic climb data.')
+      render()
+      return
+    }
+    const sample = globalThis.DataReaderSample
+    const file = add(sample.data, 'sample-data.txt')
+    file.settings.kgPerGallon = sample.kgPerGallon
+    recalibrate(file)
+    file.segments.forEach((segment, index) => {
+      const specs = [['300 KIAS · Example 1', 300, 'fixed IAS'], ['310 KIAS · Example 2', 310, 'fixed IAS'], ['ECON · Example 3', null, 'managed ECON']]
+      const [label, targetIas, mode] = specs[index] ?? [segment.name, null, 'other']
+      Object.assign(segment, { experiment: true, meta: { label, targetIas, mode, repeat: 1 } })
+    })
+    audit('Load synthetic trial labels', file, null, file.segments.map(segment => ({ id: segment.id, meta: segment.meta })))
+    message('Synthetic climb data loaded.')
+    render()
+  })
+  $('active-file').addEventListener('change', event => {
+    activeFile = files.find(file => file.id === Number(event.target.value))
+    selected = activeFile ? recommendedSegment(activeFile) : null
+    $('plot-scope').value = 'all'
+    $('segment-feedback').textContent = ''
+    render()
+  })
+  $('chart-mode').addEventListener('change', () => renderProfile(current))
+  $('plot-scope').addEventListener('change', () => renderProfile(current))
+  $('align').addEventListener('change', () => {
+    if ($('align').checked && $('plot-scope').value === 'all') $('plot-scope').value = 'compare'
+    renderProfile(current)
+  })
+  $('pareto-panel').addEventListener('toggle', () => { if ($('pareto-panel').open) comparison.draw() })
+  for (const [id, plot, name] of [['plot-png', profile, 'flight-profile.png'], ['pareto-png', comparison, 'time-fuel-pareto.png']]) {
+    $(id).addEventListener('click', () => plot.canvas.toBlob(blob => { if (blob) download(blob, 'image/png', name) }))
+  }
+  $('warning-download').addEventListener('click', () => {
+    if (activeFile) download(activeFile.warnings.map(item => `Line ${item.line ?? '—'}: ${item.message}\n${item.raw}`).join('\n\n'),
+      'text/plain;charset=utf-8', `warnings-${activeFile.id}.txt`)
+  })
+  $('exports').addEventListener('click', event => {
+    const type = event.target.dataset.export
+    if (type === 'raw') download(exportRaw(), 'text/csv;charset=utf-8', 'raw-samples.csv')
+    else if (type === 'runs') download(exportRuns(), 'text/csv;charset=utf-8', 'climb-runs.csv')
+    else if (type === 'summary') download(exportSummary(), 'text/csv;charset=utf-8', 'run-summary.csv')
+    else if (type === 'meta') download(exportMeta(), 'application/json', 'experiment-metadata.json')
+  })
+
+  render()
+})()
+</script>
+<script>document.getElementById('sample').click()</script></body>
+</html>

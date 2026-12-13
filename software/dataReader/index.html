@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>dataReader | 飞行数据分析</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="fields.js"></script>
+  <script defer src="core.js"></script>
+  <script defer src="sample.js"></script>
+  <script defer src="charts.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame mast-row">
+      <div class="brand">
+        <h1>dataReader</h1>
+        <span class="brand-sub">A320neo 爬升实验</span>
+      </div>
+      <span id="mast-meta" class="mast-meta">X‑Plane 12 Data Output</span>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="drop" class="intake" aria-label="导入飞行记录">
+      <div class="intake-copy">
+        <strong id="batch" aria-live="polite">拖入 X‑Plane data.txt</strong>
+        <p id="message" role="status"></p>
+      </div>
+      <div class="actions intake-actions">
+        <button type="button" id="sample">加载示例</button>
+        <button type="button" id="pick" class="primary">选择文件</button>
+        <input type="file" id="files" accept=".txt,text/plain,text/*" multiple hidden>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside id="segments" class="segment-panel" aria-labelledby="segments-title">
+        <div class="segment-header">
+          <div class="segment-title-row">
+            <h2 id="segments-title">飞行片段</h2>
+            <p id="segment-count" class="count-pill"></p>
+          </div>
+          <label id="file-choice" hidden>当前文件<select id="active-file"></select></label>
+        </div>
+        <div id="segment-list" class="segment-list"></div>
+        <p id="segment-feedback" class="sr-only" role="status"></p>
+      </aside>
+
+      <section id="profile" class="profile-panel" aria-labelledby="profile-title">
+        <div class="chart-header">
+          <div class="chart-heading">
+            <h2 id="profile-title">上升剖面</h2>
+            <p id="profile-description"></p>
+          </div>
+          <div class="actions chart-actions">
+            <label><span class="sr-only">显示范围</span><select id="plot-scope">
+              <option value="all">全部未排除片段</option>
+              <option value="selected">选中片段</option>
+              <option value="compare">自选对比</option>
+            </select></label>
+            <label><span class="sr-only">图表类型</span><select id="chart-mode"></select></label>
+            <button type="button" id="plot-png">导出 PNG</button>
+          </div>
+        </div>
+        <div class="plot">
+          <canvas id="flight-chart" aria-label="飞行剖面图" role="img"></canvas>
+          <output id="flight-hover" class="tooltip" hidden></output>
+        </div>
+        <div class="plot-side">
+          <div id="profile-detail" class="profile-detail"></div>
+          <details id="overlay"><summary>对比设置</summary>
+            <div id="visibility" class="legend"></div>
+            <label class="check"><input type="checkbox" id="align">按分析起点对齐</label>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <section id="work-pages" aria-label="分析与数据" hidden>
+      <div class="page-tabs" role="tablist" aria-label="功能页">
+        <button type="button" id="tab-results" role="tab" aria-selected="true" aria-controls="results">爬升结果</button>
+        <button type="button" id="tab-segment-options" role="tab" aria-selected="false" aria-controls="segment-options" tabindex="-1">片段与实验</button>
+        <button type="button" id="tab-calibration" role="tab" aria-selected="false" aria-controls="calibration" tabindex="-1">分析设置</button>
+        <button type="button" id="tab-source" role="tab" aria-selected="false" aria-controls="source" tabindex="-1">原始数据</button>
+        <button type="button" id="tab-export" role="tab" aria-selected="false" aria-controls="export" tabindex="-1">导出</button>
+      </div>
+
+      <section id="results" class="page" role="tabpanel" aria-labelledby="tab-results">
+        <div id="run-results"></div>
+        <details id="batch-results" class="section-block"><summary>多趟实验对比</summary>
+          <div class="sub-block"><h3>有效实验</h3><div id="included-results"></div></div>
+          <div class="sub-block"><h3>速度方案汇总</h3><div id="summary-results"></div></div>
+          <details id="pareto-panel" class="sub-block"><summary>时间–燃油 Pareto 图</summary>
+            <div class="actions pareto-actions"><button type="button" id="pareto-png">导出 PNG</button></div>
+            <div class="plot"><canvas id="pareto-chart" aria-label="时间和燃油 Pareto 图" role="img"></canvas><output id="pareto-hover" class="tooltip" hidden></output></div>
+            <p id="pareto-note" class="muted"></p>
+          </details>
+        </details>
+      </section>
+
+      <section id="segment-options" class="page" role="tabpanel" aria-labelledby="tab-segment-options" hidden>
+        <div id="segment-editor"></div>
+      </section>
+
+      <section id="calibration" class="page" role="tabpanel" aria-labelledby="tab-calibration" hidden>
+        <div class="page-intro">
+          <h2>高度与单位</h2>
+          <p class="muted">调整爬升测量区间、高度来源、燃油体积换算系数与一致性容差。</p>
+        </div>
+        <form id="settings" class="setting-form"></form>
+      </section>
+
+      <section id="source" class="page" role="tabpanel" aria-labelledby="tab-source" hidden>
+        <div class="page-intro">
+          <h2>文件概况</h2>
+          <p class="muted">核对导入文件的原始行统计、解析异常与字段映射关系。</p>
+        </div>
+        <div id="file-facts" class="facts"></div>
+        <details id="warning-panel" class="section-block"><summary id="warning-title">解析警告</summary>
+          <button type="button" id="warning-download">下载异常行 TXT</button><div id="warnings"></div>
+        </details>
+        <details class="section-block"><summary>原始列预览与字段映射</summary><div id="preview"></div><div id="mapping"></div></details>
+        <details class="section-block"><summary>操作记录</summary><div id="history"></div></details>
+      </section>
+
+      <section id="export" class="page" role="tabpanel" aria-labelledby="tab-export" hidden>
+        <div class="page-intro">
+          <h2>数据与记录导出</h2>
+          <p class="muted">导出均包含 UTF‑8 BOM，可直接用 Excel 或 Python / R 读取。</p>
+        </div>
+        <div id="exports" class="export-list">
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>原始解析 CSV</h3><p>逐行读数，含原始行号及已排除片段。</p></div><button type="button" data-export="raw">下载 CSV</button></div>
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>爬升区间 CSV</h3><p>实验标签、端点行号、用时和耗油。</p></div><button type="button" data-export="runs">下载 CSV</button></div>
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>实验汇总 CSV</h3><p>按速度分组的均值和与 300 KIAS 的差值。</p></div><button type="button" data-export="summary">下载 CSV</button></div>
+          <div class="export-card"><div><span class="file-badge file-badge-json">JSON</span><h3>元数据 JSON</h3><p>字段映射、分段设置、排除原因和操作记录。</p></div><button type="button" data-export="meta">下载 JSON</button></div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

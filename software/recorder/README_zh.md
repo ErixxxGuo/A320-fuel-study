@@ -1,5 +1,7 @@
 # A320 爬升速度数据面板
 
+> **状态：暂时弃用。** 当前从 X-Plane 12 导出原生 `data.txt`，飞后用 [dataReader](../dataReader/README.md) 解析。完整爬升、与 ToLiss 仪表的一致性及流量换算待预试验证。
+
 本地网页通过 X-Plane 12 Web API 读取 ToLiss A320neo 的飞行数据，记录实验条件、原始采样和计算结果，并导出 CSV 和完整 JSONL。
 
 ## 文件
