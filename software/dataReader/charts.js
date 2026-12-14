@@ -309,7 +309,20 @@
           }
         }
       }
-      this.tooltip.textContent = nearest?.label ?? ''
+      if (typeof nearest?.label === 'function') {
+        const { title, axes } = nearest.label()
+        const heading = document.createElement('small')
+        heading.textContent = title
+        this.tooltip.replaceChildren(heading)
+        for (const [name, value] of axes) {
+          const row = document.createElement('span')
+          const number = document.createElement('b')
+          number.textContent = value
+          row.append(name, number)
+          this.tooltip.append(row)
+        }
+        this.tooltip.classList.toggle('left', nearest.px > this.canvas.clientWidth / 2)
+      } else this.tooltip.textContent = nearest?.label ?? ''
       this.tooltip.hidden = !nearest
     }
   }

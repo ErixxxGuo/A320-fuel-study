@@ -35,6 +35,11 @@
       </div>
     </section>
 
+    <details id="climb-checks" hidden open>
+      <summary>实验检查</summary>
+      <div id="climb-readings"></div>
+    </details>
+
     <div class="workspace">
       <aside id="segments" class="segment-panel" aria-labelledby="segments-title">
         <div class="segment-header">
@@ -107,7 +112,6 @@
       <section id="calibration" class="page" role="tabpanel" aria-labelledby="tab-calibration" hidden>
         <div class="page-intro">
           <h2>高度与单位</h2>
-          <p class="muted">调整爬升测量区间、高度来源、燃油体积换算系数与一致性容差。</p>
         </div>
         <form id="settings" class="setting-form"></form>
       </section>
@@ -115,7 +119,6 @@
       <section id="source" class="page" role="tabpanel" aria-labelledby="tab-source" hidden>
         <div class="page-intro">
           <h2>文件概况</h2>
-          <p class="muted">核对导入文件的原始行统计、解析异常与字段映射关系。</p>
         </div>
         <div id="file-facts" class="facts"></div>
         <details id="warning-panel" class="section-block"><summary id="warning-title">解析警告</summary>
@@ -128,9 +131,9 @@
       <section id="export" class="page" role="tabpanel" aria-labelledby="tab-export" hidden>
         <div class="page-intro">
           <h2>数据与记录导出</h2>
-          <p class="muted">导出均包含 UTF‑8 BOM，可直接用 Excel 或 Python / R 读取。</p>
         </div>
         <div id="exports" class="export-list">
+          <div class="export-card"><div><span class="file-badge">CSV</span><h3>爬升曲线</h3><p id="curve-count"></p></div><button type="button" data-export="curves">下载 CSV</button></div>
           <div class="export-card"><div><span class="file-badge">CSV</span><h3>原始解析 CSV</h3><p>逐行读数，含原始行号及已排除片段。</p></div><button type="button" data-export="raw">下载 CSV</button></div>
           <div class="export-card"><div><span class="file-badge">CSV</span><h3>爬升区间 CSV</h3><p>实验标签、端点行号、用时和耗油。</p></div><button type="button" data-export="runs">下载 CSV</button></div>
           <div class="export-card"><div><span class="file-badge">CSV</span><h3>实验汇总 CSV</h3><p>按速度分组的均值和与 300 KIAS 的差值。</p></div><button type="button" data-export="summary">下载 CSV</button></div>

@@ -7,7 +7,7 @@
     large_gap: '采样间隔过大', altitude_boundary_missing: '缺少高度边界',
     inconsistent_fuel: '燃油数据不一致', manually_excluded: '手动排除',
   }
-  const defaults = { lower: 10000, upper: 35000, altitude: 'auto', acceptMsl: false, kgPerGallon: null,
+  const defaults = { lower: 10000, upper: 35000, altitude: 'auto', altitudeToleranceFt: 50, acceptMsl: false, kgPerGallon: null,
     gapSeconds: null, fuelToleranceKg: 5, fuelTolerancePercent: 2 }
   const finite = Number.isFinite
   // 高度在 10 s 内变化超过 max(1500 ft, 250 ft/s × 间隔) 视为跳变或换了位置。
@@ -212,12 +212,14 @@
       const { peakRise, climbSeconds, duration } = record.info.profile
       const complete = Boolean(record.result.start && record.result.end && finite(record.result.duration))
       const climbs = peakRise >= 300 && (climbSeconds >= 5 || peakRise >= 1000)
-      return { record, complete, climbs, peakRise, climbSeconds, duration: duration ?? 0 }
-    }).sort((a, b) => Number(b.complete) - Number(a.complete) || Number(b.climbs) - Number(a.climbs) ||
+      const started = Boolean(record.result.start)
+      return { record, complete, started, climbs, peakRise, climbSeconds, duration: duration ?? 0 }
+    }).sort((a, b) => Number(b.record.status === 'valid') - Number(a.record.status === 'valid') ||
+      Number(b.complete) - Number(a.complete) || Number(b.started) - Number(a.started) || Number(b.climbs) - Number(a.climbs) ||
       (a.climbs && b.climbs ? b.peakRise - a.peakRise || b.climbSeconds - a.climbSeconds : 0) ||
       b.duration - a.duration || b.record.rows.length - a.record.rows.length)
-    const { record, complete, climbs } = ranked[0]
-    const reason = complete ? '覆盖设定的起点和终点高度' : climbs ? '这一段有明显的持续上升' :
+    const { record, complete, started, climbs } = ranked[0]
+    const reason = complete ? '覆盖设定的起点和终点高度' : started ? '已识别爬升起点' : climbs ? '这一段有明显的持续上升' :
       '暂未发现持续上升，先看记录最长的一段'
     return { record, reason }
   }
@@ -269,6 +271,128 @@
     return null
   }
 
+  function measured(row, key, index) {
+    const values = Object.fromEntries(endpointFields.map(field => [field, row[field]]))
+    return { ...values, altitude: row[key], index, left: row.line, right: row.line, fraction: 0 }
+  }
+
+  function boundaries(data, key, settings, gap) {
+    const { lower, upper, altitudeToleranceFt = defaults.altitudeToleranceFt } = settings
+    const tolerance = Math.min(altitudeToleranceFt, (upper - lower) / 2)
+    const first = data.findIndex(r => finite(r[key]) && finite(r.sim))
+    let start = crossing(data, key, lower, gap)
+    if (!start && first >= 0 && data[first][key] >= lower && data[first][key] <= lower + tolerance) {
+      for (let i = first + 1; i < data.length; i++) {
+        const a = data[i - 1], b = data[i]
+        if (!finite(b[key]) || !finite(b.sim) || discontinuity(a, b, key, gap) ||
+            b.sim < a.sim || b[key] < lower) break
+        if (b[key] > data[first][key] && b.sim > data[first].sim) {
+          start = measured(data[first], key, first)
+          break
+        }
+      }
+    }
+    if (!start) return { start, end: null }
+    let end = crossing(data, key, upper, gap, Math.max(1, start.index))
+    if (!end) {
+      // 未上穿时只接受从下方爬到容差带的最高实测点，不能从下降段补齐。
+      for (let i = start.index + 1; i < data.length; i++) {
+        const row = data[i]
+        if (discontinuity(data[i - 1], row, key, gap) || !finite(row.sim) ||
+            row.sim < data[i - 1].sim || !finite(row[key])) break
+        if (finite(row[key]) && row[key] >= upper - tolerance && row[key] <= upper &&
+            row[key] > (end?.altitude ?? start.altitude) && row.sim > start.sim &&
+            finite(data[i - 1][key]) && data[i - 1][key] < row[key] &&
+            row.sim > data[i - 1].sim) end = measured(row, key, i)
+      }
+    }
+    return { start, end }
+  }
+
+  function initialSpeed(data, key, start, gap) {
+    const raw = start?.ias
+    const near = value => finite(value) && Math.abs(value - 250) <= 5
+    const initial = { raw, value: raw, ok: finite(raw) ? near(raw) : null, state: 'direct' }
+    if (!start || !finite(raw) || raw < 0 || raw > 30 || Math.abs(start.altitude - 10000) > 500) return initial
+    // Saved Situation 载入时 IAS 有短暂恢复期。只调整速度检查，保留测量起点。
+    let previous = raw
+    let rising = false
+    let candidate = null
+    for (let i = start.index; i < data.length; i++) {
+      const row = data[i]
+      const seconds = elapsed(start, row)
+      if (!finite(seconds) || seconds < 0 || seconds > 30 || !finite(row[key]) ||
+          row[key] - start.altitude > 1000 || row[key] < start.altitude - 50 ||
+          (i > start.index && discontinuity(data[i - 1], row, key, gap))) return initial
+      if (!finite(row.ias)) continue
+      if (row.ias < previous - 15 || row.ias > 255) return initial
+      if (seconds <= 10 && row.ias >= 100) rising = true
+      previous = row.ias
+      if (near(row.ias) && rising) {
+        candidate ??= row
+        if (elapsed(candidate, row) >= 0.5) return { raw, state: 'recovered', ok: true,
+          value: candidate.ias, altitude: candidate[key], seconds: elapsed(start, candidate), line: candidate.line }
+      } else candidate = null
+    }
+    return rising ? { raw, state: 'pending', value: previous, ok: null } : initial
+  }
+
+  function inspectClimb(rows, key, gap, result) {
+    const data = rows.filter(row => !row.altitudeSpike)
+    const reference = crossing(data, key, 1000, gap)
+    const { start, end } = result ?? boundaries(data, key, defaults, gap)
+    const report = { reference, initial: initialSpeed(data, key, start, gap), selectedSpeed: null, observedSpeed: null }
+    if (!start) return report
+    let stop = end?.index ?? data.length
+    for (let i = start.index; i < stop; i++) {
+      const row = data[i]
+      if (row[key] > 25000 || !finite(row.sim) || !finite(row[key]) ||
+          (i > start.index && discontinuity(data[i - 1], row, key, gap))) {
+        stop = i
+        break
+      }
+    }
+
+    // 只在爬升前段寻找持续读数，避免用末段 IAS 或加速时短暂经过的档位。
+    function plateau(field, seconds, tolerance, ceiling) {
+      let first = null
+      let values = []
+      for (let i = start.index; i < stop; i++) {
+        const row = data[i]
+        if (row[key] > ceiling) break
+        const value = row[field]
+        if (row[key] < 10000 || !(value >= 260 && value <= 340)) {
+          first = null
+          values = []
+          continue
+        }
+        if (!first || Math.abs(value - first[field]) > tolerance) {
+          first = row
+          values = []
+        }
+        values.push(value)
+        if (values.length >= 3 && elapsed(first, row) >= seconds &&
+            (field === 'setSpeed' || row[key] - first[key] >= 300)) return median(values)
+      }
+      return null
+    }
+    report.selectedSpeed = plateau('setSpeed', 10, 0.5, 15000)
+    report.observedSpeed = plateau('ias', 30, 3, 25000)
+    return report
+  }
+
+  function* climbPoints(rows, key, result) {
+    const { start, end } = result
+    if (!start || !end || !finite(result.duration)) return
+    yield start
+    for (const row of rows) {
+      if (row.line <= start.left || row.line >= end.right || row.altitudeSpike ||
+          !(row.sim > start.sim && row.sim < end.sim)) continue
+      yield { ...row, altitude: row[key] }
+    }
+    yield end
+  }
+
   function integral(points, key) {
     let total = 0
     for (let i = 1; i < points.length; i++) {
@@ -297,8 +421,11 @@
       return result
     }
     const usable = rows.filter(row => !row.altitudeSpike)
-    const start = crossing(usable, key, settings.lower, gap)
-    const end = start && crossing(usable, key, settings.upper, gap, start.index)
+    const { start, end } = boundaries(usable, key, settings, gap)
+    for (const [point, title, target] of [[start, '起点', settings.lower], [end, '终点', settings.upper]]) {
+      if (point && point.altitude !== target)
+        result.notes.push(title + '采用容差内实测值 ' + point.altitude.toFixed(2) + ' ft，用时和耗油按实际区间计算。')
+    }
     Object.assign(result, { start, end })
     if (!start || !end) {
       const { min, max } = flightProfile(rows, key)
@@ -307,7 +434,7 @@
       const target = start ? settings.upper : settings.lower
       result.status = 'altitude_boundary_missing'
       const reason = max < target ? `还没飞到${start ? '终点' : '起点'} ${ft(target)}。如果只是起飞记录，可以直接查看上升剖面。` :
-        min >= target ? `记录开始时已达到或高于 ${ft(target)}。正式测量需要从该高度以下开始记录。` :
+        min >= target ? `记录开始时已达到或高于 ${ft(target)}。请检查起点容差和上升方向。` :
         `找不到上升经过 ${ft(target)} 的连续读数。检查是否选错片段，或在跨过该高度时暂停了记录。`
       result.notes.push(range + reason + ' 想测其他高度，可在「分析设置」调整起点和终点。')
       return result
@@ -416,7 +543,7 @@
   }
 
   const api = { Fields, parse, number, defaults, statuses, altitudeKey, gapThreshold, detectSegments, describe,
-    analyze, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
+    analyze, inspectClimb, climbPoints, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
   if (typeof module === 'object') module.exports = api
   else root.DataReader = api
 })(globalThis)

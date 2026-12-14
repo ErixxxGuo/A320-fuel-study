@@ -86,6 +86,23 @@ test('双边界裁切插值与时间加权计算有手算基准', () => {
   close(result.meanVvi, 15000)
 })
 
+test('首条高 2 ft 时保留实测起点，终点优先插值，缺跨线才用容差', () => {
+  const { rows, analyze } = read()
+  const input = rows.map((row, i) => ({ ...row, pressure: [10002, 11500, 34000, 35010][i] }))
+  const result = analyze(input)
+  assert.equal(result.status, 'valid')
+  assert.equal(result.start.altitude, 10002)
+  assert.equal(result.start.left, result.start.right)
+  assert.equal(result.end.altitude, 35000)
+  close(result.duration, 100 + 10 * 1000 / 1010)
+  close(result.fuelUsed, result.duration)
+  assert.equal(read(minimal, { altitudeToleranceFt: 0 }).analyze(input).status, 'altitude_boundary_missing')
+  input[3].pressure = 34950
+  assert.equal(analyze(input).end.altitude, 34950)
+  input[3].pressure = 34949
+  assert.equal(analyze(input).end, null)
+})
+
 test('MSL 需要明确确认，无实际边界不可算出爬升耗油', () => {
   const raw = minimal.replace('p-alt,ftMSL', 'unverified,ft')
   assert.equal(read(raw).analyze().status, 'incomplete')
@@ -215,7 +232,7 @@ test('内置示例与磁盘文件一致，三趟合成爬升均有效', () => {
   }
 })
 
-test('真实起飞节选的孤立高度跳值独立成段，全部行和原值可追溯', { skip: !fs.existsSync(
+test('Situation 载入节选推荐爬升段，速度恢复不修改起点', { skip: !fs.existsSync(
   path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data.txt')) }, () => {
   const text = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data.txt'), 'utf8')
   const { file, mapping, rows, key, analyze } = read(text)
@@ -226,10 +243,22 @@ test('真实起飞节选的孤立高度跳值独立成段，全部行和原值�
   assert.ok(rows.every(row => row.flow === null))
   assert.equal(file.warnings.length, 0)
   const parts = Core.detectSegments(rows, key, Core.gapThreshold(rows, Core.defaults))
-  assert.deepEqual(parts.map(({ startLine, endLine }) => [startLine, endLine]), [[3, 11], [12, 12], [13, 44]])
-  assert.match(Core.exclusionReason({ info: Core.describe(rows.filter(row => row.line === 12), key, 15) }), /建议排除/)
-  assert.deepEqual(rows.filter(row => row.altitudeSpike).map(row => row.line), [12])
-  assert.ok(Core.describe(rows, key, 15).profile.max < 300)
-  assert.equal(analyze().status, 'altitude_boundary_missing')
-  assert.match(analyze().notes[0], /还没飞到起点 10,000 ft/)
+  const records = parts.map(segment => {
+    const data = rows.filter(row => row.line >= segment.startLine && row.line <= segment.endLine)
+    return { segment, rows: data, info: Core.describe(data, key, 15), result: analyze(data) }
+  })
+  const part = Core.recommend(records).record
+  assert.equal(part.segment.startLine, 15)
+  assert.equal(Core.inspectClimb(part.rows, key, 15, part.result).initial.state, 'pending')
+  const last = part.rows.at(-1)
+  const continued = part.rows.concat([205, 249, 251].map((ias, i) => ({
+    ...last, ias, line: last.line + i + 1, sim: last.sim + 4 * (i + 1), [key]: 10200 + i * 150
+  })))
+  const result = analyze(continued)
+  const { initial } = Core.inspectClimb(continued, key, 15, result)
+  assert.equal(initial.ok, true)
+  assert.equal(initial.altitude, 10350)
+  assert.equal(result.start.ias, 0)
+  assert.equal(result.start.sim, part.rows[0].sim)
+  assert.equal(result.status, 'altitude_boundary_missing')
 })

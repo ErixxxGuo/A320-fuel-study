@@ -237,10 +237,11 @@
     const settings = { ...file.settings, lower: segment.meta.lower ?? file.settings.lower, upper: segment.meta.upper ?? file.settings.upper }
     const { rows, info, result } = analyzeSegment(file, segment, settings)
     const status = segment.excludedReason || segment.meta.excludeReason ? 'manually_excluded' : segment.override || result.status
+    const inspection = segment.excludedReason ? null : inspectRecord(rows, file, result)
     const measurable = finite(result.duration) && finite(result.fuelUsed) && result.fuelUsed >= 0
     const confirmedAltitude = file.key !== 'msl' || file.settings.acceptMsl
     const included = segment.experiment && segment.include && status === 'valid' && measurable && confirmedAltitude
-    return { file, segment, rows, settings, key: file.key, info, result, status, measurable, included,
+    return { file, segment, rows, settings, key: file.key, info, result, status, measurable, included, inspection,
       excluded: Boolean(segment.excludedReason) }
   }
 
@@ -283,16 +284,12 @@
     })
   }
 
-  function pointText(record, row, xKey, yKey, xName, yName, x, y) {
-    function raw(key) {
-      const field = key === 'altitude' ? record.key : key
-      if (field === 'flow') return ['ffTotal', 'ff1', 'ff2'].map(item => raw(item)).filter(Boolean).join(' + ')
-      const item = row.source[field]
-      return item?.name && item.raw ? `${item.name} = ${item.raw}` : ''
-    }
-    return [label(record.segment), `${record.file.name} [${record.file.id}] · 第 ${row.line} 行`,
-      `${xName} ${fmt(x)} / ${yName} ${fmt(y)}`, `模拟时间 ${row.sim ?? '—'} s`,
-      ...new Set([raw(xKey), raw(yKey)].filter(Boolean))].join('\n')
+  function axisReading(name, value) {
+    const [title, unit] = name.split(' (')
+    const suffix = unit?.split(/[，)]/)[0]
+    const digits = title === 'Mach' ? 3 : suffix === 'ft' || suffix === 'ft/min' ? 0 : 1
+    return [title.replace('起始高度对齐时间', '相对时间'), fmt(Number(value.toFixed(digits))) +
+      (suffix && suffix !== '无量纲' ? ' ' + suffix : '')]
   }
 
   function renderProfile(current) {
@@ -314,6 +311,10 @@
       const { segment, rows, key, result, file } = record
       if (aligned && xKey === 'sim' && !result.start) return []
       const offset = aligned && xKey === 'sim' ? result.start.sim : 0
+      const reading = (x, y) => () => ({
+        title: (files.length > 1 ? '#' + file.id + ' · ' : '') + label(segment),
+        axes: [axisReading(actualY, y), axisReading(actualX, x)]
+      })
       const read = (row, field) => {
         if (field === 'altitude') return row[key]
         if (field === 'flow' && volumeOnly) {
@@ -330,7 +331,7 @@
         const horizontal = read(row, xKey)
         const vertical = read(row, yKey)
         points.push(finite(horizontal) && finite(vertical) ? { x: horizontal - offset, y: vertical,
-          label: pointText(record, row, xKey, yKey, actualX, actualY, horizontal - offset, vertical) } : null)
+          label: reading(horizontal - offset, vertical) } : null)
       }
       const name = `${label(segment)} [${file.id}] · ${altLabel(key)}`
       const color = Charts.color(segment.id - 1)
@@ -339,7 +340,7 @@
         width: segment === selected ? 2.25 : 1.5 }
       if (mode !== 'profile' || !result.start) return [line]
       const endpoints = [result.start, result.end].filter(Boolean).map(point => ({ x: point.sim - offset, y: point.altitude,
-        label: `${label(segment)}\n插值 ${point.altitude} ft\n模拟时间 ${fmt(point.sim)} s · 第 ${point.left}/${point.right} 行` }))
+        label: reading(point.sim - offset, point.altitude) }))
       return [line, { color, markers: true, dashed, points: endpoints }]
     })
     const boundaries = mode === 'profile' && selectedRecord ? [selectedRecord.settings.lower, selectedRecord.settings.upper] : []
@@ -349,15 +350,10 @@
     $('profile-title').textContent = title
     $('profile-description').textContent = selectedRecord
       ? `${scope === 'selected' ? label(selectedRecord.segment) : scope === 'compare' ? '自选对比' : '当前文件总览'} · ${altLabel(selectedRecord.key)}`
-      : '导入后查看高度随飞行时间的变化。'
+      : ''
     $('profile-detail').replaceChildren()
     if (selectedRecord) {
-      const { info, key } = selectedRecord
-      const source = element('p', altLabel(key), 'detail-pill')
-      source.append(help('高度来源', `当前用 ${info.first?.source[key]?.name ?? '尚未映射的列'} 绘图。压力高度对应标准气压，海拔高度以平均海平面为基准。在设置中可切换。`))
-      const min = info.profile.min ?? info.first?.[key]
-      const max = info.profile.max ?? info.last?.[key]
-      $('profile-detail').append(element('strong', finite(min) && min === max ? `${fmt(min)} ft` : `${signedRange(min, max)} ft`, 'detail-range'), source)
+      const { info } = selectedRecord
       if (info.spikes) {
         const note = element('p', `${info.spikes} 条高度跳值`, 'detail-pill detail-warn')
         note.append(help('高度跳值', '高度突然升高或降低，下一条又回到原高度附近。独立分段后可以单独查看或排除。'))
@@ -431,9 +427,88 @@
     }
   }
 
+  const climbCache = new WeakMap()
+  function inspectRecord(rows, file, result) {
+    if (!climbCache.has(rows)) climbCache.set(rows, Core.inspectClimb(rows, file.key, file.gap, result))
+    return climbCache.get(rows)
+  }
+
+  function recheck(file) {
+    analysisCache.delete(file)
+    const remaining = file.segments.filter(s => !s.deleted && !s.excludedReason && !s.meta.excludeReason)
+      .map(s => recordFor(file, s)).filter(r => r.status !== 'manually_excluded')
+    const keep = remaining.find(r => r.segment === selected && r.status === 'valid')
+    selected = keep?.segment ?? Core.recommend(remaining)?.record.segment ?? null
+    $('plot-scope').value = 'all'
+  }
+  function renderChecks(record) {
+    $('climb-checks').hidden = !record
+    const panel = $('climb-readings')
+    panel.replaceChildren()
+    if (!record) return
+    const { rows, key, file, segment } = record
+    const { result, settings, info } = record
+    const { reference, selectedSpeed, observedSpeed, initial } = record.inspection
+    const { start, end, duration, fuelUsed, status } = result
+    const speed = v => finite(v) ? v.toFixed(1) + ' kt' : '未知'
+    const ft = v => finite(v) ? fmt(v) + ' ft' : '未知'
+    const tol = settings.altitudeToleranceFt ?? Core.defaults.altitudeToleranceFt
+    const list = element('ul')
+    function check(ok, name, value, hint) {
+      const item = element('li', null, ok ? 'pass' : 'review')
+      item.append(element('span', (ok ? '✓  ' : ok == null ? '?  ' : '!  ') + name),
+        element('strong', value), element('small', hint))
+      list.append(item)
+    }
+    function boundary(name, point, target, fallback) {
+      const delta = point ? point.altitude - target : null
+      const detail = !point ? '目标 ' + ft(target) : delta ?
+        '实测偏差 ' + (delta > 0 ? '+' : '') + ft(delta) : point.left === point.right ? '实测达标' : '上穿插值'
+      check(point ? true : finite(fallback) ? false : null, name,
+        point ? ft(point.altitude) : finite(fallback) ? '未覆盖' : '未知', detail)
+    }
+    boundary('起始高度', start, settings.lower, info.profile.min)
+    const recovered = initial.state === 'recovered'
+    check(initial.ok, recovered ? '恢复后 IAS' : '初始 IAS',
+      initial.state === 'pending' ? '恢复中' : speed(initial.value),
+      recovered ? '+' + initial.seconds.toFixed(1) + ' s · ' + ft(Math.round(initial.altitude)) :
+        initial.state === 'pending' ? '最新 ' + speed(initial.value) : '参考 250 ± 5 kt')
+    boundary('终点高度', end, settings.upper, info.profile.max)
+    const broken = ['time_reset','large_gap'].includes(status)
+    check(broken ? false : finite(duration) ? true : null, '采样连续性',
+      broken ? statusLabel(status) : finite(duration) ? '连续' : '待确认',
+      finite(result.maxGap) ? '最大间隔 ' + fmt(result.maxGap) + ' s' : '需完整区间')
+    const badFuel = status === 'inconsistent_fuel'
+    check(finite(fuelUsed) ? !badFuel : null, '油箱耗油', finite(fuelUsed) ? fmt(fuelUsed) + ' kg' : '未知',
+      badFuel ? '燃油数据待复核' : finite(result.integrated) ? '已核对流量积分' : '未核对流量积分')
+    const summary = $('climb-checks').querySelector('summary')
+    summary.textContent = '实验检查　' + label(segment) + '　·　' + altLabel(key) + ' ±' + fmt(tol) + ' ft'
+    if (key !== 'pressure') summary.textContent += settings.acceptMsl && key === 'msl' ? '（已确认代理）' : '（请核对高度基准）'
+    if (record.status === 'manually_excluded') summary.textContent += '　已排除'
+    const readings = element('div', null, 'climb-data')
+    function add(name, value) {
+      const entry = element('span', name + ' ')
+      entry.append(element('b', value))
+      readings.append(entry)
+    }
+    add('记录范围', fmt(info.profile.min) + ' – ' + ft(info.profile.max))
+    if (finite(start?.mass)) add('起点质量', fmt(Math.round(start.mass)) + ' kg')
+    if (segment.meta.mode === 'managed ECON') add('登记目标', 'ECON')
+    else {
+      const target = Core.number(String(segment.meta.targetIas ?? ''))
+      if (finite(target)) add('登记目标', speed(target))
+      if (finite(selectedSpeed) && selectedSpeed !== target) add('选速列推测', speed(selectedSpeed))
+    }
+    if (finite(observedSpeed)) add('前段稳定 IAS', speed(observedSpeed))
+    if (end) add('终点 IAS / Mach', speed(end.ias) + ' / ' + (end.mach?.toFixed(3) ?? '—'))
+    if (reference) add('1,000 ft 参考', speed(reference.ias))
+    panel.append(list, readings)
+  }
+
   function renderSegments(current) {
     const list = $('segment-list')
     const items = current.filter(record => record.file === activeFile).sort((a, b) => a.segment.startLine - b.segment.startLine)
+    renderChecks(items.find(item => item.segment === selected && !item.excluded))
     const recommendation = Core.recommend(items.filter(record => !record.excluded))
     const suggested = items.map(record => Core.exclusionReason(record, recommendation?.record, items))
     $('segment-count').textContent = items.length ? `${items.length} 段 · ${items.filter(item => item.excluded).length} 段已排除` : ''
@@ -468,14 +543,12 @@
         element('span', `${finite(height) ? fmt(height) : signedRange(info.profile.min, info.profile.max)} ft`, 'seg-alt')
       )
       card.append(telemetry)
-      card.append(element('span', segment.startLine === segment.endLine ? `第 ${segment.startLine} 行` :
-        `第 ${segment.startLine}–${segment.endLine} 行`, 'segment-range segment-lines'))
       const item = element('div', null, 'segment-item')
       item.classList.toggle('selected', segment === selected)
       item.classList.toggle('excluded', excluded)
       item.append(card)
       const reason = suggested[index]
-      const recommended = !excluded && !reason && items.length > 1 && recommendation?.record.segment === segment
+      const recommended = !excluded && !reason && status !== 'valid' && items.length > 1 && recommendation?.record.segment === segment
       const pillClass = excluded ? 'segment-state state-excluded'
         : reason ? 'review-label state-warn'
         : recommended ? 'segment-state state-recommended'
@@ -499,10 +572,7 @@
         const previousReason = segment.excludedReason
         segment.excludedReason = excluded ? '' : reason || '用户手动排除。'
         audit(excluded ? '恢复片段' : '排除片段', file, segment, { reason: excluded ? previousReason : segment.excludedReason })
-        if (!excluded && selected === segment) {
-          selected = recommendedSegment(file)
-          $('plot-scope').value = 'all'
-        }
+        recheck(file)
         render()
         $('segment-feedback').textContent = `${label(segment)}${excluded ? '已恢复' : '已排除'}。`
         list.querySelector(`[data-segment="${segment.id}"]`)?.focus({ preventScroll: true })
@@ -628,8 +698,9 @@
       Object.assign(segment, { startLine, endLine, meta, name: values.get('name').trim() || segment.name,
         experiment: values.has('experiment'), include: values.has('include'), override, overrideReason })
       audit('编辑分段、实验与质量', file, segment, { previous, current: structuredClone(segment) })
+      if (previous.meta.excludeReason !== meta.excludeReason || previous.override !== override) recheck(file)
       render()
-      $('segment-editor-status').textContent = '已保存。'
+      if ($('segment-editor-status')) $('segment-editor-status').textContent = '已保存。'
     })
     const status = element('p', '', 'muted')
     status.id = 'segment-editor-status'
@@ -645,6 +716,7 @@
     const settings = file.settings
     field(form, 'lower', '起点 (ft)', settings.lower, 'number', { required: '' })
     field(form, 'upper', '终点 (ft)', settings.upper, 'number', { required: '' })
+    field(form, 'altitudeToleranceFt', '高度容差 (ft)', settings.altitudeToleranceFt, 'number', { min: 0, max: 500, required: '' })
     field(form, 'altitude', '高度来源', settings.altitude, [['auto', '自动 · 优先压力高度'], ...['pressure','msl','custom'].map(key => [key, altLabel(key)])])
     field(form, 'acceptMsl', '确认 MSL 可作代理', settings.acceptMsl, 'checkbox')
     const fuelInput = field(form, 'kgPerGallon', '每加仑燃油的质量 (kg/US gal)', settings.kgPerGallon, 'number', { min: '0.000001' })
@@ -675,7 +747,7 @@
     form.onsubmit = event => {
       event.preventDefault()
       const values = new FormData(form)
-      const next = Object.fromEntries(['lower','upper','gapSeconds','kgPerGallon','fuelToleranceKg','fuelTolerancePercent'].map(key =>
+      const next = Object.fromEntries(['lower','upper','altitudeToleranceFt','gapSeconds','kgPerGallon','fuelToleranceKg','fuelTolerancePercent'].map(key =>
         [key, Core.number(values.get(key))]))
       Object.assign(next, { altitude: values.get('altitude'), acceptMsl: values.has('acceptMsl') })
       if (!(next.upper > next.lower)) {
@@ -847,7 +919,7 @@
       const sourceTable = element('div')
       table(sourceTable, ['边界', '行号', '原始记录'], ['start','end'].flatMap(edge => {
         const point = result[edge]
-        return point ? [point.left, point.right].map(line => [edge === 'start' ? '起点' : '终点', line,
+        return point ? [...new Set([point.left, point.right])].map(line => [edge === 'start' ? '起点' : '终点', line,
           file.projected[file.rowIndex.get(line)].raw]) : []
       }))
       source.append(sourceTable)
@@ -918,6 +990,9 @@
     warningPanel(activeFile)
     renderResults(current)
     for (const node of $('exports').querySelectorAll('button')) node.disabled = !files.length
+    const count = curveRecords().length
+    $('exports').querySelector('[data-export="curves"]').disabled = !count
+    $('curve-count').textContent = count ? count + ' 段 · 相对时间、高度、速度与累计耗油' : '暂无有效爬升'
   }
 
   function download(data, type, name) {
@@ -953,16 +1028,42 @@
     return Core.csv(headers, rows)
   }
 
+  function curveRecords() {
+    return current.filter(r => !r.excluded && r.status === 'valid' && r.measurable &&
+      (r.segment.experiment ? r.included : r.result.status === 'valid'))
+  }
+
+  function exportCurves() {
+    const rows = []
+    for (const { file, segment, key, result, inspection, included, rows: samples } of curveRecords()) {
+      const target = segment.meta.mode === 'managed ECON' ? null : segment.meta.targetIas
+      const { initial } = inspection
+      for (const p of Core.climbPoints(samples, key, result)) {
+        const elapsed = p.sim - result.start.sim
+        const recovering = initial.state === 'recovered' && elapsed < initial.seconds
+        rows.push(['F' + file.id + '-S' + segment.id, file.name, label(segment), included, segment.meta.mode,
+          target, inspection.selectedSpeed, key, elapsed, p.altitude, p.ias, p.tas, p.mach, p.vvi,
+          p.fuel, finite(p.fuel) ? result.start.fuel - p.fuel : null, p.flow, recovering ? 1 : 0])
+      }
+    }
+    return Core.csv(['run_id','file_name','label','included','mode','target_ias_kt','estimated_target_kt',
+      'altitude_source','elapsed_s','altitude_ft','ias_kt','tas_kt','mach','vvi_ft_min',
+      'fuel_remaining_kg','fuel_used_kg','fuel_flow_kg_h','ias_recovering'], rows)
+  }
+
   function exportRuns() {
     const headers = ['file_id','file_name','segment_id','segment_name','segment_start_line','segment_end_line','experiment_label',
       'altitude_type','analysis_lower_ft','analysis_upper_ft','kg_per_us_gal','gap_threshold_s','fuel_tolerance_kg','fuel_tolerance_percent',
       'quality_state','automatic_state','override_reason','included','quality_notes','segment_exclusion_reason',
+      'run_id','altitude_tolerance_ft','initial_ias_state','checked_ias_kt','recovery_s','recovery_altitude_ft',
       ...metadata.map(([key]) => 'meta_' + key),
       ...['start','end'].flatMap(edge => endpoints.map(([key]) => `${edge}_${key}`)), ...metrics.map(([key]) => key)]
-    const rows = current.filter(item => item.segment.experiment).map(({ file, segment, result, settings, key, status, included }) => [
+    const rows = current.filter(item => item.segment.experiment).map(({ file, segment, result, settings, key, status, included, inspection }) => [
       file.id,file.name,segment.id,segment.name,segment.startLine,segment.endLine,label(segment),key,settings.lower,settings.upper,
       settings.kgPerGallon,file.gap,settings.fuelToleranceKg,settings.fuelTolerancePercent,status,result.status,segment.overrideReason,
-      included,result.notes.join('；'),segment.excludedReason,...metadata.map(([name]) => segment.meta[name]),
+      included,result.notes.join('；'),segment.excludedReason,'F' + file.id + '-S' + segment.id,settings.altitudeToleranceFt,
+      inspection?.initial.state,inspection?.initial.state === 'pending' ? null : inspection?.initial.value,
+      inspection?.initial.seconds,inspection?.initial.altitude,...metadata.map(([name]) => segment.meta[name]),
       ...['start','end'].flatMap(edge => endpoints.map(([name]) => result[edge]?.[name])), ...metrics.map(([metric]) => result[metric]),
     ])
     return Core.csv(headers, rows)
@@ -985,7 +1086,7 @@
         blocks: file.blocks, segments: file.segments, warnings: file.warnings })),
       results: current.filter(record => record.segment.experiment).map(record => ({
         fileId: record.file.id, segmentId: record.segment.id, settings: record.settings,
-        result: record.result, status: record.status, included: record.included,
+        result: record.result, inspection: record.inspection, status: record.status, included: record.included,
       })), history }, null, 2)
   }
 
@@ -1078,6 +1179,7 @@
   $('exports').addEventListener('click', event => {
     const type = event.target.dataset.export
     if (type === 'raw') download(exportRaw(), 'text/csv;charset=utf-8', 'raw-samples.csv')
+    else if (type === 'curves') download(exportCurves(), 'text/csv;charset=utf-8', 'climb-curves.csv')
     else if (type === 'runs') download(exportRuns(), 'text/csv;charset=utf-8', 'climb-runs.csv')
     else if (type === 'summary') download(exportSummary(), 'text/csv;charset=utf-8', 'run-summary.csv')
     else if (type === 'meta') download(exportMeta(), 'application/json', 'experiment-metadata.json')
