@@ -7,9 +7,14 @@
     large_gap: '采样间隔过大', altitude_boundary_missing: '缺少高度边界',
     inconsistent_fuel: '燃油数据不一致', manually_excluded: '手动排除',
   }
-  const defaults = { lower: 10000, upper: 35000, altitude: 'auto', altitudeToleranceFt: 50, acceptMsl: false, kgPerGallon: null,
-    gapSeconds: null, fuelToleranceKg: 5, fuelTolerancePercent: 2 }
+  const defaults = { lower: 10000, upper: 35000, altitude: 'auto', altitudeToleranceFt: 100, acceptMsl: false,
+    expectedMassKg: 50800, massToleranceKg: 500, n1MinimumPercent: 70, n1SustainedSeconds: 5,
+    targetIasToleranceKt: 3, targetIasSustainedSeconds: 5, n1GraceSeconds: 30, kgPerGallon: null,
+    fixedDistance: true, targetNm: 100, gapSeconds: null, fuelToleranceKg: 5, fuelTolerancePercent: 2 }
   const finite = Number.isFinite
+  // 300 KIAS 预试约 6.797 lb/US gal。固定同一系数，不按待核对趟次反推。
+  const trialSettings = { ...defaults, kgPerGallon: 6.8 * 0.45359237 }
+  const machTolerance = 0.01
   // 高度在 10 s 内变化超过 max(1500 ft, 250 ft/s × 间隔) 视为跳变或换了位置。
   const JUMP_FT = 1500
   const JUMP_FT_PER_S = 250
@@ -213,9 +218,13 @@
       const complete = Boolean(record.result.start && record.result.end && finite(record.result.duration))
       const climbs = peakRise >= 300 && (climbSeconds >= 5 || peakRise >= 1000)
       const started = Boolean(record.result.start)
-      return { record, complete, started, climbs, peakRise, climbSeconds, duration: duration ?? 0 }
+      const cutoff = Boolean(record.result.range?.end)
+      const planned = Number(record.result.start?.method === 'speed') +
+        Number(record.inspection?.mach?.held === true) + Number(finite(record.inspection?.selectedSpeed))
+      return { record, complete, started, climbs, peakRise, climbSeconds, cutoff, planned, duration: duration ?? 0 }
     }).sort((a, b) => Number(b.record.status === 'valid') - Number(a.record.status === 'valid') ||
-      Number(b.complete) - Number(a.complete) || Number(b.started) - Number(a.started) || Number(b.climbs) - Number(a.climbs) ||
+      Number(b.complete) - Number(a.complete) || Number(b.cutoff) - Number(a.cutoff) ||
+      Number(b.started) - Number(a.started) || Number(b.climbs) - Number(a.climbs) || b.planned - a.planned ||
       (a.climbs && b.climbs ? b.peakRise - a.peakRise || b.climbSeconds - a.climbSeconds : 0) ||
       b.duration - a.duration || b.record.rows.length - a.record.rows.length)
     const { record, complete, started, climbs } = ranked[0]
@@ -255,7 +264,7 @@
       spikes: rows.filter(row => row.altitudeSpike).length, profile: flightProfile(rows, key) }
   }
 
-  const endpointFields = ['sim', 'clock', 'fuel', 'mass', 'ias', 'tas', 'mach', 'vvi', 'flow', 'ff1', 'ff2']
+  const endpointFields = ['sim', 'clock', 'fuel', 'mass', 'ias', 'tas', 'gs', 'mach', 'vvi', 'flow', 'ff1', 'ff2']
   function crossing(rows, key, target, gap, minIndex = 1) {
     for (let right = minIndex; right < rows.length; right++) {
       const a = rows[right - 1]
@@ -276,11 +285,50 @@
     return { ...values, altitude: row[key], index, left: row.line, right: row.line, fraction: 0 }
   }
 
+  // 选速从 250 开始变化，保留旋钮经过中间值的时间。只在起点容差带内寻找。
+  function speedChange(data, key, settings, gap) {
+    if (settings.lower !== 10000) return null
+    const nearStart = row => finite(row.sim) && finite(row[key]) &&
+      Math.abs(row[key] - settings.lower) <= (settings.altitudeToleranceFt ?? defaults.altitudeToleranceFt)
+    let entered = null, stable = null
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i], prev = data[i - 1]
+      if (!nearStart(row) || (prev && discontinuity(prev, row, key, gap))) {
+        entered = stable = null
+        continue
+      }
+      entered ??= row
+      if (row.setSpeed > 250.5 && row.setSpeed <= 340 && stable &&
+          row.sim - stable.sim >= 2 && Math.abs(row.ias - 250) <= 5) {
+        // 忽略单点跳变和很快回到 250 的误操作。
+        for (let j = i + 1; j < data.length; j++) {
+          const next = data[j]
+          if (!(next.setSpeed > 250.5 && next.setSpeed <= 340) || !finite(next.sim) ||
+              discontinuity(data[j - 1], next, key, gap)) break
+          if (next.setSpeed >= 260 && next.sim - row.sim >= 5) {
+            return { ...measured(row, key, i), method: 'speed', wait: row.sim - entered.sim }
+          }
+          if (next.sim - row.sim > 30) break
+        }
+      }
+      if (Math.abs(row.setSpeed - 250) <= 0.5 && Math.abs(row.ias - 250) <= 5) stable ??= row
+      else stable = null
+    }
+    return null
+  }
+
   function boundaries(data, key, settings, gap) {
     const { lower, upper, altitudeToleranceFt = defaults.altitudeToleranceFt } = settings
     const tolerance = Math.min(altitudeToleranceFt, (upper - lower) / 2)
     const first = data.findIndex(r => finite(r[key]) && finite(r.sim))
-    let start = crossing(data, key, lower, gap)
+    let start
+    if (settings.startMode === 'line') {
+      const i = data.findIndex(r => r.line === settings.startLine && finite(r.sim) && finite(r[key]) &&
+        Math.abs(r[key] - lower) <= tolerance)
+      if (i < 0) return { start: null, end: null }
+      start = { ...measured(data[i], key, i), method: 'line' }
+    } else if (settings.startMode !== 'height') start = speedChange(data, key, settings, gap)
+    start ??= crossing(data, key, lower, gap)
     if (!start && first >= 0 && data[first][key] >= lower && data[first][key] <= lower + tolerance) {
       for (let i = first + 1; i < data.length; i++) {
         const a = data[i - 1], b = data[i]
@@ -300,11 +348,34 @@
         const row = data[i]
         if (discontinuity(data[i - 1], row, key, gap) || !finite(row.sim) ||
             row.sim < data[i - 1].sim || !finite(row[key])) break
-        if (finite(row[key]) && row[key] >= upper - tolerance && row[key] <= upper &&
+        const fallbackTolerance = Math.min(50, tolerance)
+        if (finite(row[key]) && row[key] >= upper - fallbackTolerance && row[key] <= upper &&
             row[key] > (end?.altitude ?? start.altitude) && row.sim > start.sim &&
             finite(data[i - 1][key]) && data[i - 1][key] < row[key] &&
             row.sim > data[i - 1].sim) end = measured(row, key, i)
       }
+    }
+    // 如果飞机进入 FL350 容差带后长时间改平，先锁定进入容差带的上升点，
+    // 防止几分钟后从 34,999 ft 波动到 35,001 ft 才被当作到顶。
+    const holdSeconds = 5
+    const holdBand = Math.min(10, tolerance)
+    for (let i = start.index + 1; i < data.length; i++) {
+      const previous = data[i - 1], row = data[i]
+      if (discontinuity(previous, row, key, gap) || !finite(row.sim) || !finite(row[key]) ||
+          row.sim <= previous.sim || row[key] < upper - holdBand) continue
+      if (row[key] > upper) continue
+      let held = row
+      for (let j = i + 1; j < data.length; j++) {
+        const next = data[j]
+        if (discontinuity(data[j - 1], next, key, gap) || !finite(next.sim) || !finite(next[key]) ||
+            next.sim <= held.sim || next[key] > upper + tolerance) break
+        held = next
+        if (held.sim - row.sim >= holdSeconds && held[key] <= upper) {
+          end = measured(row, key, i)
+          break
+        }
+      }
+      if (end?.left === row.line && end?.right === row.line) break
     }
     return { start, end }
   }
@@ -337,12 +408,147 @@
     return rising ? { raw, state: 'pending', value: previous, ok: null } : initial
   }
 
+  function inspectMach(data, key, gap, start, end, range) {
+    const last = range?.end?.sim ?? end?.sim ?? data.at(-1)?.sim
+    let sawIas = false, candidate = null, transition = null, plateau = null, inferred = null
+    let missing = false, measuredMach = false, setMissing = false
+    let maxDeviation = null, worstMach = null, deviations = 0, selectionChanges = 0
+    let changedAt = null, sustainedChange = false
+    for (let i = start.index; i < data.length; i++) {
+      const row = data[i]
+      if (!finite(row.sim) || row.sim > last || (i > start.index && discontinuity(data[i - 1], row, key, gap))) break
+      const selectedIAS = row.setSpeed >= 260 && row.setSpeed <= 340
+      const selectedMach = row.setSpeed >= 0.4 && row.setSpeed < 1
+      const near = finite(row.mach) && Math.abs(row.mach - 0.78) <= machTolerance + 1e-9
+      if (!end || row.sim <= end.sim) {
+        sawIas ||= selectedIAS
+        if (sawIas && !selectedIAS && !selectedMach) setMissing = true
+        if (sawIas && selectedMach) {
+          candidate ??= row
+          if (row.sim - candidate.sim >= 3) transition ??= candidate
+        } else candidate = null
+        if (near && row[key] >= 20000 && finite(row.ias)) {
+          plateau ??= row
+          if (row.sim - plateau.sim >= 20 && row[key] - plateau[key] >= 300 &&
+              plateau.ias - row.ias >= 3) inferred ??= plateau
+        } else plateau = null
+      }
+      if (transition) {
+        if (!finite(row.mach)) missing = true
+        else {
+          measuredMach = true
+          const deviation = Math.abs(row.mach - 0.78)
+          if (maxDeviation === null || deviation > maxDeviation) {
+            maxDeviation = deviation
+            worstMach = row.mach
+          }
+          if (!near) deviations++
+        }
+        if (!selectedMach || Math.abs(row.setSpeed - 0.78) > machTolerance + 1e-9) {
+          selectionChanges++
+          changedAt ??= row.sim
+          if (row.sim - changedAt >= 5) sustainedChange = true
+        } else changedAt = null
+      }
+    }
+    // 固定航程通常落在两个采样点之间，必须把最后的插值点纳入 Mach 核查。
+    const cutoff = range?.end
+    const cutoffAlreadySampled = cutoff?.fraction >= 1 - 1e-9 ||
+      data.some(row => row.line === cutoff?.right && finite(row.sim) && Math.abs(row.sim - cutoff?.sim) < 1e-9)
+    if (transition && cutoff && !cutoffAlreadySampled && finite(cutoff.sim) && cutoff.sim > last - 1e-9) {
+      const selectedMach = cutoff.setSpeed >= 0.4 && cutoff.setSpeed < 1
+      const near = finite(cutoff.mach) && Math.abs(cutoff.mach - 0.78) <= machTolerance + 1e-9
+      if (!finite(cutoff.mach)) missing = true
+      else {
+        measuredMach = true
+        const deviation = Math.abs(cutoff.mach - 0.78)
+        if (maxDeviation === null || deviation > maxDeviation) {
+          maxDeviation = deviation
+          worstMach = cutoff.mach
+        }
+        if (!near) deviations++
+      }
+      if (!selectedMach || Math.abs(cutoff.setSpeed - 0.78) > machTolerance + 1e-9) {
+        selectionChanges++
+        changedAt ??= cutoff.sim
+        if (cutoff.sim - changedAt >= 5) sustainedChange = true
+      }
+    }
+    const point = transition ?? inferred
+    const state = transition ? 'selected' : inferred ? 'inferred' :
+      sawIas && end && !setMissing ? 'absent' : 'unknown'
+    return { state, sim: point?.sim, altitude: point?.[key], line: point?.line,
+      selected: transition?.setSpeed, actual: point?.mach,
+      deviations, selectionChanges, sustainedChange, worstMach,
+      held: !transition ? null : deviations ? false : missing || !measuredMach ? null : true }
+  }
+
+  function inspectTargetIas(data, key, gap, start, end, mach, target, settings = defaults) {
+    if (!start || !finite(target)) return { state: 'unknown', deviations: 0, sustained: false, worst: null }
+    const stop = mach?.sim ?? end?.sim ?? data.at(-1)?.sim
+    const tolerance = settings.targetIasToleranceKt ?? defaults.targetIasToleranceKt
+    const sustainedSeconds = settings.targetIasSustainedSeconds ?? defaults.targetIasSustainedSeconds
+    let firstTarget = null, badStart = null, badSeconds = 0, maxBadSeconds = 0, deviations = 0, worst = null
+    for (let i = start.index; i < data.length; i++) {
+      const row = data[i], previous = data[i - 1]
+      if (!finite(row.sim) || row.sim > stop || (previous && discontinuity(previous, row, key, gap))) break
+      if (!finite(row.ias)) continue
+      if (Math.abs(row.ias - target) <= tolerance) {
+        firstTarget ??= row
+        badStart = null
+        badSeconds = 0
+        continue
+      }
+      if (!firstTarget || row.sim < firstTarget.sim) continue
+      deviations++
+      worst = worst === null || Math.abs(row.ias - target) > Math.abs(worst - target) ? row.ias : worst
+      badStart ??= row
+      badSeconds = row.sim - badStart.sim
+      maxBadSeconds = Math.max(maxBadSeconds, badSeconds)
+    }
+    return { state: firstTarget ? (maxBadSeconds >= sustainedSeconds ? 'failed' : 'held') : 'unknown',
+      deviations, sustained: maxBadSeconds >= sustainedSeconds, worst, firstTarget: firstTarget?.sim ?? null,
+      lastBadSeconds: badSeconds, maxBadSeconds }
+  }
+
+  function inspectN1(data, key, gap, start, end, settings = defaults) {
+    const stop = end?.sim ?? data.at(-1)?.sim
+    const minimum = settings.n1MinimumPercent ?? defaults.n1MinimumPercent
+    const sustainedSeconds = settings.n1SustainedSeconds ?? defaults.n1SustainedSeconds
+    const grace = settings.n1GraceSeconds ?? defaults.n1GraceSeconds
+    let badStart = null, badSeconds = 0, minimumSeen = null, worst = null, missing = false, first = null
+    for (let i = start?.index ?? 0; i < data.length; i++) {
+      const row = data[i], previous = data[i - 1]
+      if (!finite(row.sim) || row.sim > stop || row.sim < (start?.sim ?? 0) + grace ||
+          (previous && discontinuity(previous, row, key, gap))) continue
+      if (!finite(row.n1_1) || !finite(row.n1_2)) { missing = true; continue }
+      first ??= row
+      const low = Math.min(row.n1_1, row.n1_2)
+      minimumSeen = minimumSeen === null ? low : Math.min(minimumSeen, low)
+      worst = worst === null || low < worst ? low : worst
+      if (low < minimum) {
+        badStart ??= row
+        badSeconds = row.sim - badStart.sim
+      } else {
+        badStart = null
+        badSeconds = 0
+      }
+      if (badSeconds >= sustainedSeconds) return { state: 'failed', minimumSeen, worst, missing, badSeconds,
+        engine1: first?.n1_1 ?? null, engine2: first?.n1_2 ?? null }
+    }
+    return { state: missing && minimumSeen === null ? 'unknown' : 'ok', minimumSeen, worst, missing, badSeconds,
+      engine1: first?.n1_1 ?? null, engine2: first?.n1_2 ?? null }
+  }
+
   function inspectClimb(rows, key, gap, result) {
     const data = rows.filter(row => !row.altitudeSpike)
     const reference = crossing(data, key, 1000, gap)
     const { start, end } = result ?? boundaries(data, key, defaults, gap)
-    const report = { reference, initial: initialSpeed(data, key, start, gap), selectedSpeed: null, observedSpeed: null }
+    const report = { reference, initial: initialSpeed(data, key, start, gap), selectedSpeed: null, observedSpeed: null,
+      targetIas: null, n1: null }
     if (!start) return report
+    report.mach = inspectMach(data, key, gap, start, end, result?.range)
+    report.n1 = inspectN1(data, key, gap, start, end)
     let stop = end?.index ?? data.length
     for (let i = start.index; i < stop; i++) {
       const row = data[i]
@@ -361,7 +567,7 @@
         const row = data[i]
         if (row[key] > ceiling) break
         const value = row[field]
-        if (row[key] < 10000 || !(value >= 260 && value <= 340)) {
+        if (row[key] < 9950 || !(value >= 260 && value <= 340)) {
           first = null
           values = []
           continue
@@ -406,6 +612,65 @@
     return total
   }
 
+  function fuelCheck(fuelUsed, integrated, settings) {
+    const fuelDelta = finite(fuelUsed) && finite(integrated) ? fuelUsed - integrated : null
+    const tolerance = Math.max(settings.fuelToleranceKg ?? 0,
+      Math.abs(fuelUsed ?? 0) * (settings.fuelTolerancePercent ?? 0) / 100)
+    return { integrated, fuelDelta, flowOk: finite(fuelDelta) ? Math.abs(fuelDelta) <= tolerance : null }
+  }
+
+  function fixedRange(rows, key, settings, gap, result) {
+    const { start, end, climbNm } = result
+    const targetNm = settings.targetNm ?? defaults.targetNm
+    let distance = climbNm
+    const stop = status => ({ status, targetNm, reachedNm: distance })
+    if (!finite(distance)) return stop('缺少有效地速')
+    if (!(targetNm > climbNm)) return stop('目标未超过爬升航程')
+    if (result.status !== 'valid') return stop('请先核对爬升结果')
+    // 到顶插值点后的半个采样间隔也属于平飞段。
+    let a = end
+    let integrated = result.integrated
+    for (let i = end.index; i < rows.length; i++) {
+      const b = rows[i]
+      const dt = elapsed(a, b)
+      if (i > end.index && discontinuity(rows[i - 1], b, key, gap)) return stop('平飞记录中断')
+      if (dt === 0) continue
+      if (!(dt > 0) || dt > gap) return stop('模拟时间异常')
+      if (!finite(b.gs) || b.gs < 0) return stop('缺少有效地速')
+      if (!finite(b.fuel) || b.fuel > a.fuel + 0.1) return stop('平飞余油异常')
+      if (!finite(b[key])) return stop('平飞高度缺失')
+      const step = (a.gs + b.gs) * dt / 7200
+      const hit = step > 0 && distance + step >= targetNm - 1e-9
+      // 假设采样间地速线性变化，反解梯形面积对应的时间比例。
+      const area = Math.max(0, targetNm - distance) * 3600 / dt
+      const speed = Math.sqrt(Math.max(0, a.gs ** 2 + 2 * (b.gs - a.gs) * area))
+      const f = hit ? Math.min(1, 2 * area / (a.gs + speed)) : 1
+      // 截断间隔只积到比例 f，流量与地速都按线性变化处理。
+      if (finite(integrated) && finite(a.flow) && finite(b.flow) && a.flow >= 0 && b.flow >= 0)
+        integrated += (2 * a.flow + (b.flow - a.flow) * f) * dt * f / 7200
+      else integrated = null
+      const altitude = (a === end ? end.altitude : a[key]) * (1 - f) + b[key] * f
+      const rangeTolerance = settings.rangeAltitudeToleranceFt ?? Math.min(settings.altitudeToleranceFt ?? defaults.altitudeToleranceFt, 50)
+      if (Math.abs(altitude - settings.upper) > rangeTolerance)
+        return stop('平飞高度超出容差')
+      if (hit) {
+        const sim = a.sim + dt * f
+        const fuel = a.fuel + (b.fuel - a.fuel) * f
+        const interpolate = field => finite(a[field]) && finite(b[field])
+          ? a[field] + (b[field] - a[field]) * f : null
+        return { status: '已截断', targetNm, reachedNm: targetNm, levelNm: targetNm - climbNm,
+          ...fuelCheck(start.fuel - fuel, integrated, settings),
+          duration: sim - start.sim, fuelUsed: start.fuel - fuel, levelSeconds: sim - end.sim,
+          end: { sim, fuel, altitude, ias: interpolate('ias'), mach: interpolate('mach'),
+            setSpeed: interpolate('setSpeed'),
+            left: a.line ?? end.left, right: b.line, fraction: f } }
+      }
+      distance += step
+      a = b
+    }
+    return { ...stop('记录不足'), missingNm: targetNm - distance }
+  }
+
   function analyze(rows, key, settings, gap, fileWarnings = []) {
     const result = { status: 'incomplete', notes: [], start: null, end: null, duration: null,
       fuelUsed: null, cumulativeFuel: null, integrated: null, fuelDelta: null, meanFlow: null,
@@ -423,7 +688,9 @@
     const usable = rows.filter(row => !row.altitudeSpike)
     const { start, end } = boundaries(usable, key, settings, gap)
     for (const [point, title, target] of [[start, '起点', settings.lower], [end, '终点', settings.upper]]) {
-      if (point && point.altitude !== target)
+      if (point?.method) result.notes.push((point.method === 'speed' ? '自动识别调速' : '手动指定') +
+        '起点为第 ' + point.left + ' 行，' + point.sim + ' s，' + point.altitude.toFixed(1) + ' ft。')
+      else if (point && point.altitude !== target)
         result.notes.push(title + '采用容差内实测值 ' + point.altitude.toFixed(2) + ' ft，用时和耗油按实际区间计算。')
     }
     Object.assign(result, { start, end })
@@ -436,7 +703,8 @@
       const reason = max < target ? `还没飞到${start ? '终点' : '起点'} ${ft(target)}。如果只是起飞记录，可以直接查看上升剖面。` :
         min >= target ? `记录开始时已达到或高于 ${ft(target)}。请检查起点容差和上升方向。` :
         `找不到上升经过 ${ft(target)} 的连续读数。检查是否选错片段，或在跨过该高度时暂停了记录。`
-      result.notes.push(range + reason + ' 想测其他高度，可在「分析设置」调整起点和终点。')
+      result.notes.push(!start && settings.startMode === 'line' ? '指定行无有效时间或高度超出起点容差，请重新选行。' :
+        range + reason + ' 想测其他高度，可在「分析设置」调整起点和终点。')
       return result
     }
     const raw = rows.filter(row => row.line >= start.left && row.line <= end.right)
@@ -465,21 +733,17 @@
     const fuelUsed = finite(start.fuel) && finite(end.fuel) ? start.fuel - end.fuel : null
     const cumulativeFuel = points.every(point => finite(point.fuel)) ? points.slice(1).reduce(
       (sum, point, index) => sum + Math.max(0, points[index].fuel - point.fuel), 0) : null
-    const flowIntegral = integral(points, 'flow')
+    const flowIntegral = points.some(p => p.flow < 0) ? null : integral(points, 'flow')
     const integrated = finite(flowIntegral) ? flowIntegral / 3600 : null
     const mean = field => {
       const area = integral(points, field)
       return finite(area) ? area / duration : null
     }
-    const fuelDelta = finite(fuelUsed) && finite(integrated) ? fuelUsed - integrated : null
-    Object.assign(result, { duration, fuelUsed, cumulativeFuel, integrated, fuelDelta, meanFlow: mean('flow'),
+    Object.assign(result, { duration, fuelUsed, cumulativeFuel, ...fuelCheck(fuelUsed, integrated, settings), meanFlow: mean('flow'),
       meanIas: mean('ias'), meanTas: mean('tas'), meanMach: mean('mach'), meanVvi: mean('vvi') })
-    // 容差设置可能被留空，空值按 0 处理，避免 Math.max 把 null 当 0 后又混入 NaN 比较。
-    const tolerance = Math.max(finite(settings.fuelToleranceKg) ? settings.fuelToleranceKg : 0,
-      Math.abs(fuelUsed ?? 0) * (finite(settings.fuelTolerancePercent) ? settings.fuelTolerancePercent : 0) / 100)
     const fuelIncrease = points.some((point, index) => index > 0 && finite(point.fuel) &&
       finite(points[index - 1].fuel) && point.fuel - points[index - 1].fuel > 0.1)
-    if (fuelIncrease || fuelUsed < 0 || (finite(fuelDelta) && Math.abs(fuelDelta) > tolerance)) {
+    if (fuelIncrease || fuelUsed < 0 || result.flowOk === false) {
       result.status = 'inconsistent_fuel'
       result.notes.push('燃油量出现增加或油箱差与流量积分超出容差')
     } else if (!finite(fuelUsed)) {
@@ -488,6 +752,9 @@
     } else if (key !== 'msl' || settings.acceptMsl) result.status = 'valid'
     if (key === 'msl' && !settings.acceptMsl)
       result.notes.push('当前用海拔高度试算。确认可以作为本次实验的高度依据后，在设置中勾选确认，结果才进入正式汇总。')
+    const gsArea = points.every(p => finite(p.gs) && p.gs >= 0) ? integral(points, 'gs') : null
+    result.climbNm = finite(gsArea) ? gsArea / 3600 : null
+    if (settings.fixedDistance !== false) result.range = fixedRange(usable, key, settings, gap, result)
     if (malformed) result.notes.push(`有 ${malformed} 行无法对齐。时间和油箱差按两个端点计算，请在原始数据中核对这些行。`)
     if (integrated === null) result.notes.push('流量核对暂缺。请检查双发流量读数，若原始单位是 gal/h，可在设置中填质量换算系数。')
     return result
@@ -513,9 +780,13 @@
     const summary = [...groups.values()].map(({ records: group, ...info }) => {
       const included = group.filter(record => record.included)
       const by = field => stats(included.map(record => record.result[field]))
+      const ranges = included.map(record => record.result.range).filter(Boolean)
+      const completed = ranges.filter(range => finite(range.duration) && finite(range.fuelUsed))
       return { ...info, count: group.length, valid: included.length, time: by('duration'), fuel: by('fuelUsed'),
+        targetNm: ranges[0]?.targetNm ?? null, rangeCount: completed.length,
+        rangeTime: stats(completed.map(r => r.duration)), rangeFuel: stats(completed.map(r => r.fuelUsed)),
         integral: by('integrated'), vvi: by('meanVvi') }
-    })
+    }).filter(group => group.valid > 0)
     return summary.map(group => {
       const baseline = summary.find(row => row.mode === 'fixed IAS' && row.target === 300 &&
         row.altitude === group.altitude && row.lower === group.lower && row.upper === group.upper)
@@ -542,8 +813,8 @@
     return '\uFEFF' + [headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n'
   }
 
-  const api = { Fields, parse, number, defaults, statuses, altitudeKey, gapThreshold, detectSegments, describe,
-    analyze, inspectClimb, climbPoints, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
+  const api = { Fields, parse, number, defaults, trialSettings, machTolerance, statuses, stats, altitudeKey, gapThreshold, detectSegments, describe,
+    analyze, inspectClimb, inspectTargetIas, inspectN1, climbPoints, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
   if (typeof module === 'object') module.exports = api
   else root.DataReader = api
 })(globalThis)

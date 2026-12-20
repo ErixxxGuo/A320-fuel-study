@@ -103,6 +103,18 @@ test('首条高 2 ft 时保留实测起点，终点优先插值，缺跨线才�
   assert.equal(analyze(input).end, null)
 })
 
+test('FL350 进入终点附近后长时间改平，不把后续 35001 ft 波动算入爬升', () => {
+  const { settings } = read()
+  const rows = Array.from({ length: 41 }, (_, sim) => ({
+    line: sim + 1, sim, pressure: sim < 35 ? 10000 + sim * 700 : 34999,
+    fuel: 5000 - sim, mass: 50800 - sim, gs: 360,
+  }))
+  rows.push({ line: 42, sim: 41, pressure: 35001, fuel: 4959, mass: 50759, gs: 360 })
+  const result = Core.analyze(rows, 'pressure', { ...settings, altitudeToleranceFt: 100 }, 15)
+  assert.equal(result.status, 'valid')
+  assert.equal(result.end.altitude, 34999)
+})
+
 test('MSL 需要明确确认，无实际边界不可算出爬升耗油', () => {
   const raw = minimal.replace('p-alt,ftMSL', 'unverified,ft')
   assert.equal(read(raw).analyze().status, 'incomplete')
@@ -216,6 +228,7 @@ test('CSV 引号与行号、重复数、样本标准差、300 KIAS 和 Pareto', 
   assert.equal(econ.target, null)
   assert.equal(econ.timeVs300, 2)
   assert.equal(econ.fuelVs300, -4)
+  assert.equal(Core.summarize([makeRun('fixed IAS', 270, 20, 10, false)]).length, 0)
   assert.equal(Core.pareto(list.filter(item => item.included).map(item => item.result)).length, 2)
   assert.match(Core.csv(['line', 'note'], [[2, 'a,"b"'], [3, '=cmd'], [4, null]]), /"2","a,""b"""\r\n"3","'=cmd"\r\n"4",/)
 })
@@ -233,8 +246,8 @@ test('内置示例与磁盘文件一致，三趟合成爬升均有效', () => {
 })
 
 test('Situation 载入节选推荐爬升段，速度恢复不修改起点', { skip: !fs.existsSync(
-  path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data.txt')) }, () => {
-  const text = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data.txt'), 'utf8')
+  path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data-for-test-only.txt')) }, () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'experiments', 'Sample-data-for-test-only.txt'), 'utf8')
   const { file, mapping, rows, key, analyze } = read(text)
   assert.equal(file.columns.length, 102)
   assert.equal(mapping.ff1.unit, 'gal/h')
@@ -261,4 +274,43 @@ test('Situation 载入节选推荐爬升段，速度恢复不修改起点', { sk
   assert.equal(result.start.ias, 0)
   assert.equal(result.start.sim, part.rows[0].sim)
   assert.equal(result.status, 'altitude_boundary_missing')
+})
+
+function rangeTrial(settings = {}) {
+  return read(['_totl,_time | p-alt,ftMSL | Vtrue,_ktgs | fuel,kg',
+    '0 | 9900 | 360 | 1000', '2 | 10100 | 360 | 998',
+    '100 | 19900 | 360 | 900', '102 | 20000 | 360 | 898',
+    '200 | 29800 | 360 | 800', '250 | 34900 | 360 | 750',
+    '252 | 35000 | 360 | 748', '302 | 35000 | 540 | 698'].join('\n'), settings)
+}
+
+test('统一航程默认 100 NM，缺口与爬升结果分开，变速区间按面积反解', () => {
+  const trial = rangeTrial()
+  const x = trial.analyze()
+  close(x.climbNm, 25.1)
+  close(x.range.missingNm, 68.65)
+  assert.equal(x.status, 'valid')
+  const y = rangeTrial({ targetNm: 27.9125 }).analyze()
+  close(y.range.end.sim, 277)
+  close(y.range.duration, 276)
+  close(y.range.fuelUsed, 276)
+  close(y.range.levelSeconds, 25)
+  assert.equal(rangeTrial({ fixedDistance: false }).analyze().range, undefined)
+  assert.equal(rangeTrial({ targetNm: 20 }).analyze().range.status, '目标未超过爬升航程')
+})
+
+test('到顶插值后继续计程，断档、缺地速和高度偏离不外推', () => {
+  const { rows, analyze } = rangeTrial({ targetNm: 25.075 })
+  rows[6].pressure = 35025
+  close(analyze().range.end.sim, 251.75)
+  rows[6].pressure = 35000
+  rows[7].sim = 400
+  assert.equal(analyze().range.status, '目标未超过爬升航程')
+  const t = rangeTrial()
+  for (const [field, value, status] of [['sim', 400, '平飞记录中断'], ['gs', null, '缺少有效地速'],
+    ['pressure', 35100, '平飞高度超出容差']]) {
+    const result = t.analyze([...t.rows.slice(0, -1), { ...t.rows.at(-1), [field]: value }])
+    assert.equal(result.range.status, status)
+    assert.equal(result.status, 'valid')
+  }
 })

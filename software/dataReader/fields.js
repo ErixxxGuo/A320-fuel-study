@@ -12,10 +12,13 @@
     ias: ['IAS', 'kt', ['vind,kias', 'ias,kt']],
     setSpeed: ['选速读数', 'speed', ['set,speed']],
     tas: ['TAS', 'kt', ['vtrue,ktas', 'tas,kt']],
+    gs: ['地速 GS', 'kt', ['vtrue,ktgs', 'gs,kt']],
     mach: ['Mach', '1', ['mach,ratio', 'mach,1']],
     vvi: ['垂直速度', 'ft/min', ['vvi,fpm', 'vvi,ft/min']],
     fuel: ['剩余燃油', 'kg', ['fuel,lb', 'fuel,kg']],
-    mass: ['当前总质量', 'kg', ['total,lb', 'total,kg']],
+    mass: ['当前总质量', 'kg', ['total,lb', 'total,kg', 'gross,lb', 'gross,kg']],
+    n1_1: ['发动机 1 N1', '%', ['n1__1,pcnt', 'n1_1,pcnt']],
+    n1_2: ['发动机 2 N1', '%', ['n1__2,pcnt', 'n1_2,pcnt']],
     ff1: ['发动机 1 流量', 'kg/h', ['ff__1,gal/h', 'ff__1,lb/h', 'ff__1,kg/h', 'ff__1,kg/s']],
     ff2: ['发动机 2 流量', 'kg/h', ['ff__2,gal/h', 'ff__2,lb/h', 'ff__2,kg/h', 'ff__2,kg/s']],
     ffTotal: ['总流量', 'kg/h', ['ff_total,kg/h', 'ff_total,lb/h', 'ff_total,gal/h', 'ff_total,kg/s']],
@@ -26,7 +29,7 @@
   const units = {
     clock: ['s', 'h', 'ms'], sim: ['s', 'h', 'ms'], flight: ['s', 'h', 'ms'], timer: ['s', 'h', 'ms'],
     pressure: ['ft', 'm'], msl: ['ft', 'm'], custom: ['ft', 'm'],
-    ias: ['kt', 'm/s'], tas: ['kt', 'm/s'], mach: ['1'], vvi: ['ft/min', 'm/s'],
+    ias: ['kt', 'm/s'], tas: ['kt', 'm/s'], gs: ['kt', 'm/s'], mach: ['1'], vvi: ['ft/min', 'm/s'],
     setSpeed: ['speed'],
     fuel: ['kg', 'lb'], mass: ['kg', 'lb'], lat: ['°'], lon: ['°'],
     ff1: ['kg/h', 'kg/s', 'lb/h', 'gal/h', 'L/h'],
@@ -36,7 +39,7 @@
 
   const canonical = value => value.trim().toLowerCase().split(',').map(part => part.trim().replace(/^_+/, '')).join(',')
   const sourceUnit = alias => ({
-    time: 's', ftmsl: 'ft', mmsl: 'm', kias: 'kt', ktas: 'kt', fpm: 'ft/min', ratio: '1', deg: '°',
+    time: 's', ftmsl: 'ft', mmsl: 'm', kias: 'kt', ktas: 'kt', ktgs: 'kt', fpm: 'ft/min', ratio: '1', deg: '°', pcnt: '%',
   })[alias.split(',')[1]] ?? alias.split(',')[1]
 
   function defaultMapping(columns) {

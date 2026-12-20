@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360">
+  <defs>
+    <pattern id="ruler" width="30" height="14" patternUnits="userSpaceOnUse"><path d="M0 0V14M10 9V14M20 9V14" stroke="#92abc8" stroke-width="1.6"/></pattern>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M0 30V0H30" stroke="#d2e3f6" fill="none"/></pattern>
+    <pattern id="windows" width="6" height="5" patternUnits="userSpaceOnUse"><rect width="2.8" height="4" rx="1" fill="#fff"/></pattern>
+    <linearGradient id="fade" x2="0" y2="1"><stop stop-color="#82baff" stop-opacity=".38"/><stop offset="1" stop-color="#82baff" stop-opacity=".03"/></linearGradient>
+  </defs>
+  <rect x="30" y="30" width="660" height="264" fill="url(#grid)"/>
+  <path d="M60 249H119C174 249 185 218 380 139Q464 91 506 91H660V294H60Z" fill="url(#fade)"/>
+  <path d="M60 249V294H660V91M506 91V294" fill="none" stroke="#88a8c9" stroke-dasharray="4 4"/>
+  <path d="M60 249H119C174 249 185 218 380 139Q464 91 506 91H660" stroke="#1660cf" stroke-width="3" fill="none"/>
+  <path d="M60 280H660V294H60Z" fill="url(#ruler)"/>
+  <g fill="white" stroke="#1660cf" stroke-width="3"><circle cx="60" cy="249" r="6"/><circle cx="506" cy="91" r="6"/><circle cx="660" cy="91" r="6"/></g>
+  <g font-family="Segoe UI, sans-serif" font-size="16" font-weight="600" fill="#36577a">
+    <text x="52" y="225">10,000 ft</text><text x="506" y="67" text-anchor="middle">FL350</text>
+    <text x="660" y="321" text-anchor="end">100 NM</text><text x="60" y="321">0</text>
+  </g>
+  <g transform="translate(200 136) rotate(-24)" fill="#113960">
+    <path d="M9 6 2 -27H14L42 3 78 2 42 -29H54L118 2H164Q182 2 189 10Q215 21 189 25Q177 28 76 26L45 23 4 13Z"/>
+    <path d="M37 12 0 5V10L29 20M116 18 65 56 50 57 82 18" fill="#1b60ca"/>
+    <path d="M51 12H165V17H51Z" fill="url(#windows)"/>
+    <path d="M174 8H184L189 12H174Z" fill="#fff"/>
+    <path d="M102 26Q102 21 131 23V38Q102 38 102 32Z" fill="#0a2e57"/>
+    <ellipse cx="131" cy="30.5" rx="3.5" ry="7.5" fill="#4981b6"/>
+  </g>
+</svg>

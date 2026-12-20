@@ -167,7 +167,8 @@
 
       context.save()
       context.beginPath()
-      context.rect(left - 1, top - 1, right - left + 2, bottom - top + 2)
+      const margin = model.series.some(s => s.markers) ? 6 : 1
+      context.rect(left - margin, top - margin, right - left + margin * 2, bottom - top + margin * 2)
       context.clip()
       for (const boundary of model.boundaries ?? []) {
         if (boundary < yScale.low || boundary > yScale.high) continue
@@ -214,7 +215,7 @@
           const px = x(point.x)
           const py = y(point.y)
           if (point.label) this.locations.push({ px, py, label: point.label })
-          if (series.markers) markerPoints.push([px, py])
+          if (series.markers) markerPoints.push([px, py, point.caption])
           else if (consecutive) context.lineTo(px, py)
           else {
             context.moveTo(px, py)
@@ -224,7 +225,8 @@
         }
         if (!series.markers) context.stroke()
         context.setLineDash([])
-        for (const [px, py] of markerPoints) {
+        const captions = []
+        for (const [px, py, caption] of markerPoints) {
           context.beginPath()
           context.arc(px, py, 5.2, 0, Math.PI * 2)
           context.fillStyle = '#ffffff'
@@ -238,6 +240,23 @@
           } else {
             context.fillStyle = series.color
             context.fill()
+          }
+          if (!caption) continue
+          context.font = `600 12px ${uiSans}`
+          context.textAlign = 'center'
+          context.textBaseline = 'middle'
+          const half = context.measureText(caption).width / 2 + 3
+          const cx = Math.max(left + half, Math.min(right - half, px))
+          for (const cy of [py - 15, py + 15, py - 32, py + 32]) {
+            if (cy < top + 8 || cy > bottom - 8 ||
+                captions.some(([x, y]) => Math.abs(cx - x) < 2 * half && Math.abs(cy - y) < 16) ||
+                markerPoints.some(([x, y]) => Math.abs(cx - x) < half + 4 && Math.abs(cy - y) < 12)) continue
+            captions.push([cx, cy])
+            context.fillStyle = '#ffffffeb'
+            context.fillRect(cx - half, cy - 7, 2 * half, 14)
+            context.fillStyle = '#164377'
+            context.fillText(caption, cx, cy)
+            break
           }
         }
       }
