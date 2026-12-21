@@ -2,7 +2,9 @@
 
 在 X-Plane 12 + ToLiss A320neo 中，先以约 50.8 t 初始总质量比较不同目标 IAS 从 10,000 ft 爬到 FL350 的耗油和用时。用试飞数据拟合经验关系，并用飞行力学解释趋势。
 
-## 飞完一趟
+两组都用 managed speed。原有指定 IAS 组未输入 CI。新增 ECON 组先试 CI 0、20、30，记录电脑推荐的爬升 IAS 和 Mach，再比较耗油与用时。ECON 组先按[实验记录模板](experiments/实验记录模板.md)手记并保存 TXT，等 dataReader 支持 CI 后再入库。
+
+## 指定 IAS 组飞完一趟
 
 1. 下一次试飞前，把 X-Plane 的 Data.txt 复制到对应速度目录，按[实验标签](experiments/实验记录模板.md)命名。
 2. 双击 [启动 dataReader.cmd](software/dataReader/启动%20dataReader.cmd)，保留命令行窗口。拖入副本，核对飞行剖面、右侧检查项和实验标签。
