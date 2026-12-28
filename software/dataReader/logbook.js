@@ -48,7 +48,7 @@
         result.start.sim !== run.start_sim_s || result.end.sim !== run.end_sim_s)
       throw Error('复算起止点与总表不符，请核对原文件和测量设置。')
     const record = { file, key: file.key, rows: samples, segment, settings: file.settings, result,
-      inspection: Core.inspectClimb(samples, file.key, file.gap, result) }
+      inspection: Core.inspectClimb(samples, file.key, file.gap, result, run.target_mach ?? 0.78) }
     file.selected = record
     file.archived = run
     return file
@@ -89,6 +89,7 @@
     return { runs, files }
   }
   const machLabels = { selected: '选速已转 Mach', inferred: '疑似转 Mach', absent: '未见转换', unknown: '证据不足' }
+  const isExcluded = type => type === '已剔除' || type === '预试'
   const encode = runs => JSON.stringify({ format, runs }, null, 2)
   // 先按 100 kg 舍入，避免换成吨后 50.85 等边界值的浮点误差。
   const massBatch = kg => finite(kg) ? (Math.round(kg / 100) / 10).toFixed(1) + ' t' : ''
@@ -111,9 +112,9 @@
     const batch = massBatch(run.initial_mass_kg).replace(' ', '')
     if (!batch || !finite(speed) || speed <= 0 || !Number.isSafeInteger(number) || number < 1)
       throw Error('原始 TXT 缺少有效的质量、速度或趟次。')
-    const pilot = run.type === '预试'
-    return batch + '-FL' + Math.round(run.upper_ft / 100) + '/' + (pilot ? 'Pilot/' : '') +
-      speed + '/' + (pilot ? 'Pilot-' : '') + 'IAS' + speed + '-Run' + number + '.txt'
+    const excluded = isExcluded(run.type)
+    return batch + '-FL' + Math.round(run.upper_ft / 100) + '/' + (excluded ? 'Pilot/' : '') +
+      speed + '/' + (excluded ? 'Pilot-' : '') + 'IAS' + speed + '-Run' + number + '.txt'
   }
 
   function nextLabel(runs, speed) {
@@ -158,11 +159,13 @@
       '起点总质量 ' + unit(start?.mass, 'kg', 1) + '，目标 ' + unit(massTarget, 'kg', 0) + ' ± ' +
       unit(massTolerance, 'kg', 0) + '。起点余油 ' + unit(start?.fuel, 'kg', 1) +
       (fuelOk ? '，读数存在且不超过总质量。' : '，读数缺失或不合理。'))
-    add('稳定 IAS', finite(speed) && finite(observedSpeed) && Math.abs(observedSpeed - speed) <= 3,
-      '目标 ' + unit(speed, 'kt', 0) + '，允许 ±3 kt。稳定读数 ' + unit(observedSpeed, 'kt', 1) + '。')
+    const iasTolerance = settings.targetIasToleranceKt ?? 3
+    const targetMach = segment.meta.targetMach ?? 0.78
+    add('稳定 IAS', finite(speed) && finite(observedSpeed) && Math.abs(observedSpeed - speed) <= iasTolerance,
+      '目标 ' + unit(speed, 'kt', 0) + '，允许 ±' + unit(iasTolerance, 'kt', 0) + '。稳定读数 ' + unit(observedSpeed, 'kt', 1) + '。')
     add('目标 IAS 持续', targetIas.state === 'held',
       '转 Mach 前检查目标 ' + unit(speed, 'kt', 0) + '，允许 ±' +
-      unit(settings.targetIasToleranceKt ?? 3, 'kt', 0) + '。' +
+      unit(iasTolerance, 'kt', 0) + '。' +
       (targetIas.state === 'failed' ? '发现持续偏离，最远读数 ' + unit(targetIas.worst, 'kt', 1) + '。' :
         targetIas.state === 'held' ? '未发现达到持续阈值的偏离。' : '没有足够的目标 IAS 读数。'))
     add('双发推力 N1', n1.state === 'ok',
@@ -173,10 +176,14 @@
     const converted = mach?.state === 'selected'
     add('转 Mach', converted, machLabels[mach?.state ?? 'unknown'] +
       (mach?.line ? '，高度 ' + ft(mach.altitude) : '') + '。需有 IAS 转 Mach 后持续至少 3 s 的选速记录。')
-    add('保持 M0.78', converted && mach.held && !mach.sustainedChange, !converted ? '未确认转换，无法核对保持情况。' :
-      '容差 ±' + Core.machTolerance + '。' + (mach.held == null ? '实际 Mach 读数不完整。' :
-        '偏差最大处 M' + mach.worstMach.toFixed(5) + '，超差 ' + mach.deviations + ' 点。') +
-      (mach.selectionChanges ? '选速偏离或缺失 ' + mach.selectionChanges + ' 点' + (mach.sustainedChange ? '，持续 ≥5 s。' : '，未持续 5 s。') : ''))
+    const machActualDetail = mach?.held == null ? '实际 Mach 读数不完整。' :
+      '实际最大偏离 M' + mach.worstMach.toFixed(5) + '（超差 ' + mach.deviations + ' 点）。'
+    const machSelectionDetail = '选速容差 ±' + (Core.machSelectionTolerance ?? Core.machTolerance) + '，' +
+      (mach?.selectionChanges ? '选速偏离或缺失 ' + mach.selectionChanges + ' 点' +
+        (finite(mach.worstSelected) ? '（最远 M' + mach.worstSelected.toFixed(5) + '）' : '') +
+        (mach.sustainedChange ? '，持续 ≥5 s。' : '，未持续 5 s。') : '未超差。')
+    add('保持 M' + targetMach, converted && mach.held && !mach.sustainedChange, !converted ? '未确认转换，无法核对保持情况。' :
+      '实际容差 ±' + Core.machTolerance + '，' + machActualDetail + machSelectionDetail)
     add(settings.targetNm + ' NM 截断', range?.end, range?.end ? '已按地速积分截断，平飞 ' + unit(range.levelNm, 'NM') + '。' :
       (range?.status || '缺少完整爬升记录') + (finite(range?.missingNm) ? '，还差 ' + unit(range.missingNm, 'NM') : '') + '。', false)
     const phases = [['爬升', result]]
@@ -240,7 +247,7 @@
         r.segment_first < 1 || r.segment_first > r.first_line || r.segment_last < r.last_line ||
         !positive(r.tolerance_ft) || !positive(r.kg_per_us_gal) || !positive(r.target_nm) ||
         !['speed','line','height'].includes(r.start_method))) throw Error('原始 TXT 标识、行号或测量设置不完整。')
-    if (!r || !text(r.label) || !text(r.batch) || !['正式','预试'].includes(r.type) ||
+    if (!r || !text(r.label) || !text(r.batch) || !['正式','已剔除','预试'].includes(r.type) ||
         !['pressure','msl','custom'].includes(r.altitude) || !Object.hasOwn(machLabels, r.mach_state) ||
         !positive(r.target_ias_kt) || !positive(r.target_mach) || !positive(r.climb_duration_s) ||
         !finite(r.climb_fuel_kg) || r.climb_fuel_kg < 0 || !finite(r.lower_ft) || !finite(r.upper_ft) ||
@@ -293,8 +300,216 @@
     return { means, frontier }
   }
 
+  function robustStats(values) {
+    const valid = values.filter(finite).toSorted((a, b) => a - b)
+    if (!valid.length) return { n: 0, mean: null, sd: null, min: null, max: null, median: null, mad: null, iqr: null }
+    const mean = valid.reduce((sum, value) => sum + value, 0) / valid.length
+    const sd = valid.length > 1 ? Math.sqrt(valid.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (valid.length - 1)) : null
+    const middle = values => values.length % 2 ? values[(values.length - 1) / 2] : (values[values.length / 2 - 1] + values[values.length / 2]) / 2
+    const median = middle(valid)
+    const deviations = valid.map(value => Math.abs(value - median)).toSorted((a, b) => a - b)
+    const quartile = fraction => {
+      if (valid.length === 1) return valid[0]
+      const position = (valid.length - 1) * fraction
+      const lower = Math.floor(position), upper = Math.ceil(position)
+      return valid[lower] + (valid[upper] - valid[lower]) * (position - lower)
+    }
+    return { n: valid.length, mean, sd, min: valid[0], max: valid.at(-1), median,
+      mad: middle(deviations), iqr: quartile(.75) - quartile(.25) }
+  }
+
+  const repeatMetrics = [
+    ['climb_duration_s', '爬升用时', 'climb'], ['climb_fuel_kg', '爬升耗油', 'climb'],
+    ['total_duration_s', '统一航程用时', 'total'], ['total_fuel_kg', '统一航程耗油', 'total'],
+  ]
+
+  function fitStats(points, xFn, yFn, degree = 1) {
+    const n = points.length
+    if (n < degree + 2) return null
+    const xs = points.map(xFn), ys = points.map(yFn)
+    const x0 = xs.reduce((sum, x) => sum + x, 0) / n
+    const yMean = ys.reduce((sum, y) => sum + y, 0) / n
+    const size = degree + 1
+    const mat = Array.from({ length: size }, () => Array(size + 1).fill(0))
+    for (let i = 0; i < n; i++) {
+      const z = xs[i] - x0, y = ys[i]
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) mat[r][c] += z ** (r + c)
+        mat[r][size] += (z ** r) * y
+      }
+    }
+    for (let i = 0; i < size; i++) {
+      let pivot = i
+      for (let k = i + 1; k < size; k++) if (Math.abs(mat[k][i]) > Math.abs(mat[pivot][i])) pivot = k
+      if (Math.abs(mat[pivot][i]) < 1e-12) return null
+      ;[mat[i], mat[pivot]] = [mat[pivot], mat[i]]
+      for (let k = i + 1; k < size; k++) {
+        const factor = mat[k][i] / mat[i][i]
+        for (let j = i; j <= size; j++) mat[k][j] -= factor * mat[i][j]
+      }
+    }
+    const coef = Array(size).fill(0)
+    for (let i = size - 1; i >= 0; i--) {
+      let val = mat[i][size]
+      for (let j = i + 1; j < size; j++) val -= mat[i][j] * coef[j]
+      coef[i] = val / mat[i][i]
+    }
+    const predict = x => coef.reduce((sum, c, p) => sum + c * ((x - x0) ** p), 0)
+    const ssRes = points.reduce((sum, _, i) => sum + (ys[i] - predict(xs[i])) ** 2, 0)
+    const ssTot = ys.reduce((sum, y) => sum + (y - yMean) ** 2, 0)
+    return { x0, coef, predict, r2: ssTot > 0 ? 1 - ssRes / ssTot : null, rmse: Math.sqrt(ssRes / n) }
+  }
+
+  function insights(runs, metric) {
+    const { means, frontier } = compare(runs, metric)
+    const formal = runs.filter(r => r.type === '正式' && finite(r.target_ias_kt) &&
+      (metric !== 'total' || r.range_status === '已截断') &&
+      finite(r[metric + '_duration_s']) && finite(r[metric + '_fuel_kg']))
+    if (means.length < 2) return null
+    const lo = means[0], hi = means.at(-1)
+    const base = means.find(m => m.speed === 300) ?? means[Math.floor(means.length / 2)]
+    const meanOf = (speed, fn) => {
+      const vals = formal.filter(r => r.target_ias_kt === speed).map(fn).filter(finite)
+      return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null
+    }
+    const tKey = metric + '_duration_s', fKey = metric + '_fuel_kg'
+    const timeFit = fitStats(formal, r => r.target_ias_kt, r => r[tKey], 1)
+    const fuelFit = fitStats(formal, r => r.target_ias_kt, r => r[fKey], 2)
+    const timeSpan = hi.duration - lo.duration
+    const fuelSpan = hi.fuelUsed - lo.fuelUsed
+    const fuelPerMin = timeSpan < 0 ? fuelSpan / (-timeSpan / 60) : null
+    const lowHalf = base !== lo && base.duration < lo.duration
+      ? (base.fuelUsed - lo.fuelUsed) / ((lo.duration - base.duration) / 60) : null
+    const highHalf = base !== hi && hi.duration < base.duration
+      ? (hi.fuelUsed - base.fuelUsed) / ((base.duration - hi.duration) / 60) : null
+    const diminishingRatio = finite(lowHalf) && lowHalf > 0 && finite(highHalf) ? highHalf / lowHalf : null
+
+    // 巡航抵消率（空客“远到顶”分解）：高速爬升多烧的油，有多少被更短的巡航尾段抵消。
+    const loClimbFuel = meanOf(lo.speed, r => r.climb_fuel_kg)
+    const hiClimbFuel = meanOf(hi.speed, r => r.climb_fuel_kg)
+    const loTailFuel = meanOf(lo.speed, r => finite(r.total_fuel_kg) && finite(r.climb_fuel_kg) ? r.total_fuel_kg - r.climb_fuel_kg : null)
+    const hiTailFuel = meanOf(hi.speed, r => finite(r.total_fuel_kg) && finite(r.climb_fuel_kg) ? r.total_fuel_kg - r.climb_fuel_kg : null)
+    const extraClimbFuel = finite(hiClimbFuel) && finite(loClimbFuel) ? hiClimbFuel - loClimbFuel : null
+    const savedCruiseFuel = finite(hiTailFuel) && finite(loTailFuel) ? loTailFuel - hiTailFuel : null
+    const cruiseOffsetPct = finite(extraClimbFuel) && extraClimbFuel > 0 && finite(savedCruiseFuel)
+      ? savedCruiseFuel / extraClimbFuel * 100 : null
+
+    // 重复误差占比：同档平均极差 ÷ 全部速度档总跨度，用来直白判断结论有没有被噪声淹没。
+    const repeatGroups = repeatAnalysis(runs).groups.filter(g => g.n >= 2)
+    const avgSpread = key => {
+      const vals = repeatGroups.map(g => g.metrics[key].spread).filter(finite)
+      return vals.length ? vals.reduce((sum, v) => sum + v, 0) / vals.length : null
+    }
+    const avgSpreadTime = avgSpread(tKey), avgSpreadFuel = avgSpread(fKey)
+    const errPctTime = finite(avgSpreadTime) && Math.abs(timeSpan) > 0 ? avgSpreadTime / Math.abs(timeSpan) * 100 : null
+    const errPctFuel = finite(avgSpreadFuel) && Math.abs(fuelSpan) > 0 ? avgSpreadFuel / Math.abs(fuelSpan) * 100 : null
+
+    // 爬升距离、平均爬升率（高度差 ÷ 用时）、转 Mach 高度、每海里耗油（ICAO 1/SAR）。
+    const loClimbNm = meanOf(lo.speed, r => r.climb_nm)
+    const hiClimbNm = meanOf(hi.speed, r => r.climb_nm)
+    const loRoc = meanOf(lo.speed, r => finite(r.end_ft) && finite(r.start_ft) && r.climb_duration_s > 0
+      ? (r.end_ft - r.start_ft) / (r.climb_duration_s / 60) : null)
+    const hiRoc = meanOf(hi.speed, r => finite(r.end_ft) && finite(r.start_ft) && r.climb_duration_s > 0
+      ? (r.end_ft - r.start_ft) / (r.climb_duration_s / 60) : null)
+    const loMachFt = meanOf(lo.speed, r => r.mach_ft)
+    const hiMachFt = meanOf(hi.speed, r => r.mach_ft)
+    const machDrop = finite(loMachFt) && finite(hiMachFt) ? loMachFt - hiMachFt : null
+    const loClimbKgPerNm = meanOf(lo.speed, r => r.climb_nm > 0 ? r.climb_fuel_kg / r.climb_nm : null)
+    const hiClimbKgPerNm = meanOf(hi.speed, r => r.climb_nm > 0 ? r.climb_fuel_kg / r.climb_nm : null)
+    const cruiseKgPerNm = meanOf(hi.speed, r => finite(r.total_fuel_kg) && finite(r.climb_fuel_kg) && finite(r.target_nm) && r.target_nm > r.climb_nm
+      ? (r.total_fuel_kg - r.climb_fuel_kg) / (r.target_nm - r.climb_nm) : null)
+
+    return { lo, hi, base, timeSpan, fuelSpan, fuelPerMin, lowHalf, highHalf, diminishingRatio,
+      extraClimbFuel, savedCruiseFuel, cruiseOffsetPct,
+      avgSpreadTime, avgSpreadFuel, errPctTime, errPctFuel,
+      loClimbNm, hiClimbNm, loRoc, hiRoc, loMachFt, hiMachFt, machDrop,
+      loClimbKgPerNm, hiClimbKgPerNm, cruiseKgPerNm,
+      timeFit, fuelFit, frontier }
+  }
+
+  // 分口径阈值：固定翼仿真的纯爬升受俯仰/A-THR 瞬态影响较大（参考实飞/FSTD 爬升率 ±5%），
+  // 100 NM 全程经巡航段积分平滑后噪声显著更低，因此收紧到 1.0%（极差）检出异常锁速。
+  const repeatThresholds = {
+    climb_duration_s: { spreadPct: 3.0, outlierFloorPct: 1.5 },
+    climb_fuel_kg: { spreadPct: 2.5, outlierFloorPct: 1.5 },
+    total_duration_s: { spreadPct: 1.0, outlierFloorPct: 0.5 },
+    total_fuel_kg: { spreadPct: 1.0, outlierFloorPct: 0.5 },
+  }
+
+  function repeatAnalysis(runs) {
+    const eligible = runs.filter(run => run.type === '正式' && finite(run.target_ias_kt))
+    const groups = new Map()
+    for (const run of eligible) {
+      if (!groups.has(run.target_ias_kt)) groups.set(run.target_ias_kt, [])
+      groups.get(run.target_ias_kt).push(run)
+    }
+    const relative = (value, mean) => finite(value) && finite(mean) && mean !== 0 ? Math.abs(value - mean) / Math.abs(mean) * 100 : null
+    const result = [...groups].sort(([a], [b]) => a - b).map(([speed, records]) => {
+      const metrics = Object.fromEntries(repeatMetrics.map(([key, label, scope]) => {
+        const rule = repeatThresholds[key]
+        const source = scope === 'total' ? records.filter(run => run.range_status === '已截断') : records
+        const stats = robustStats(source.map(run => run[key]))
+        const differences = source.map(run => ({ label: run.label, value: finite(run[key]) ? run[key] : null,
+          absolute: finite(run[key]) && finite(stats.mean) ? Math.abs(run[key] - stats.mean) : null,
+          percent: relative(run[key], stats.mean) }))
+        const spread = finite(stats.min) && finite(stats.max) ? stats.max - stats.min : null
+        const spreadPercent = relative(stats.max, stats.mean) != null && finite(stats.min) ?
+          Math.abs(stats.max - stats.min) / Math.abs(stats.mean || 1) * 100 : null
+        const large = stats.n >= 2 && finite(spreadPercent) && spreadPercent >= rule.spreadPct
+        const magnitudeReasonable = stats.n < 2 || (stats.min > 0 && stats.max / stats.min <= 10)
+        // n ≥ 3 时用 MAD × 3 与 IQR × 1.5 检出离群点，按阶段设置下限，避免正常 A/THR 微差误报。
+        const outlierThreshold = stats.n >= 3 ? Math.max((stats.mad ?? 0) * 3, (stats.iqr ?? 0) * 1.5, Math.abs(stats.mean ?? 0) * (rule.outlierFloorPct / 100)) : null
+        const outliers = outlierThreshold > 0 ? differences.filter(item => finite(item.value) && Math.abs(item.value - stats.median) > outlierThreshold).map(item => item.label) : []
+        return [key, { key, label, scope, stats, differences, spread, spreadPercent, thresholdPct: rule.spreadPct, large, magnitudeReasonable, outliers }]
+      }))
+      const warnings = Object.values(metrics).filter(metric => metric.large).map(metric =>
+        metric.label + '重复极差 ' + (finite(metric.spread) ? metric.spread.toFixed(2) : '—') +
+        '（' + (finite(metric.spreadPercent) ? metric.spreadPercent.toFixed(1) : '—') + '%），超过 ' + metric.thresholdPct.toFixed(1) + '% 阈值，请复核。')
+      if (records.length === 1) warnings.push(speed + ' KIAS 样本数不足，无法判断重复性。')
+      for (const metric of Object.values(metrics).filter(metric => metric.outliers.length))
+        warnings.push(metric.label + '离群提示：' + metric.outliers.join('、') + '。')
+      for (const metric of Object.values(metrics).filter(metric => !metric.magnitudeReasonable))
+        warnings.push(metric.label + '数值数量级差异较大，请复核。')
+      return { speed, records, n: records.length, metrics, warnings, hasLargeDifference: warnings.length > 0 }
+    })
+    return { groups: result, formalCount: eligible.length, metrics: repeatMetrics }
+  }
+
+  function trendAnalysis(runs) {
+    const formal = runs.filter(run => run.type === '正式' && finite(run.target_ias_kt))
+    const speedCounts = new Map()
+    for (const run of formal) speedCounts.set(run.target_ias_kt, (speedCounts.get(run.target_ias_kt) ?? 0) + 1)
+    const output = []
+    const fit = (rows, key) => {
+      const points = rows.filter(run => finite(run[key]))
+      if (points.length < 4 || new Set(points.map(run => run.target_ias_kt)).size < 3) return null
+      const xMean = points.reduce((sum, run) => sum + run.target_ias_kt, 0) / points.length
+      const yMean = points.reduce((sum, run) => sum + run[key], 0) / points.length
+      const denominator = points.reduce((sum, run) => sum + (run.target_ias_kt - xMean) ** 2, 0)
+      if (!denominator) return null
+      const slope = points.reduce((sum, run) => sum + (run.target_ias_kt - xMean) * (run[key] - yMean), 0) / denominator
+      const intercept = yMean - slope * xMean
+      const residuals = points.map(run => ({ run, predicted: intercept + slope * run.target_ias_kt, residual: run[key] - (intercept + slope * run.target_ias_kt) }))
+      const scale = robustStats(residuals.map(item => item.residual))
+      // 用稳健残差尺度（MAD × 3 / IQR × 1.5），避免离群点本身拉高 SD 导致漏报；下限为均值 1.5%。
+      const threshold = Math.max(Math.abs(yMean) * .015, (scale.mad ?? 0) * 3, (scale.iqr ?? 0) * 1.5)
+      return { key, count: points.length, speedCount: new Set(points.map(run => run.target_ias_kt)).size,
+        slope, residuals, threshold, warnings: residuals.filter(item => Math.abs(item.residual) > threshold).map(item => ({
+          label: item.run.label, speed: item.run.target_ias_kt, residual: item.residual,
+          text: '偏离趋势线 ' + (item.residual > 0 ? '+' : '') + item.residual.toFixed(2) + '，与其他速度档的趋势不一致。' +
+            (speedCounts.get(item.run.target_ias_kt) === 2 && item.run.target_ias_kt === 310 ? ' 310 KIAS 当前只有两次实验，这条趋势提示只能作为辅助证据。' : '')
+        })) }
+    }
+    for (const [key, label] of [['climb_duration_s', '爬升用时'], ['climb_fuel_kg', '爬升耗油']]) {
+      const fitResult = fit(formal, key)
+      if (fitResult) output.push({ ...fitResult, label })
+    }
+    return { count: formal.length, speedCount: new Set(formal.map(run => run.target_ias_kt)).size, metrics: output,
+      warnings: output.flatMap(metric => metric.warnings.map(warning => ({ ...warning, metric: metric.label }))) }
+  }
+
   const omitNumber = (key, value) => key === 'raw_number' ? undefined : value
-  const api = { encode, decode, merge, condition, massBatch, suggest, nextLabel, rawPath, rawNumber, snapshot, compare, sameFlight, machLabels,
+  const api = { encode, decode, merge, condition, massBatch, suggest, nextLabel, rawPath, rawNumber, snapshot, compare, insights, repeatThresholds, repeatAnalysis, trendAnalysis, sameFlight, machLabels, isExcluded,
     normalize, identify, replay, checkSource, pack, unpack, maxRaw, maxArchive, checklist }
   if (typeof module === 'object') module.exports = api
   else root.DataReaderLog = api

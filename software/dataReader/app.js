@@ -73,7 +73,12 @@
     const scroll = element('div', null, 'scroll')
     const grid = element('table')
     const title = grid.createTHead().insertRow()
-    for (const header of headers) title.append(element('th', header))
+    for (const header of headers) {
+      const th = element('th')
+      if (header instanceof Node) th.append(header)
+      else th.textContent = header
+      title.append(th)
+    }
     const body = grid.createTBody()
     for (const row of rows) {
       const tr = body.insertRow()
@@ -150,7 +155,7 @@
     const settings = { ...file.settings, targetNm, startMode: segment.startMode, startLine: segment.measureLine }
     const result = Core.analyze(rows, key, settings, file.gap, file.warnings)
     Object.assign(record, { settings, result, status: result.status,
-      inspection: Core.inspectClimb(rows, key, file.gap, result) })
+      inspection: Core.inspectClimb(rows, key, file.gap, result, segment.meta.targetMach ?? 0.78) })
   }
 
   function choose(file, selected) {

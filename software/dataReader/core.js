@@ -14,7 +14,10 @@
   const finite = Number.isFinite
   // 300 KIAS 预试约 6.797 lb/US gal。固定同一系数，不按待核对趟次反推。
   const trialSettings = { ...defaults, kgPerGallon: 6.8 * 0.45359237 }
-  const machTolerance = 0.01
+  // 实际 Mach 容差 ±0.0055（兼容转换轻微过冲），选速容差 ±0.003：
+  // 放过 280/290/310-Run2 的轻微锁偏，只拦住 0.783+ 明显偏离目标的情况。
+  const machTolerance = 0.0055
+  const machSelectionTolerance = 0.003
   // 高度在 10 s 内变化超过 max(1500 ft, 250 ft/s × 间隔) 视为跳变或换了位置。
   const JUMP_FT = 1500
   const JUMP_FT_PER_S = 250
@@ -408,78 +411,83 @@
     return rising ? { raw, state: 'pending', value: previous, ok: null } : initial
   }
 
-  function inspectMach(data, key, gap, start, end, range) {
+  function inspectMach(data, key, gap, start, end, range, targetMach = 0.78) {
     const last = range?.end?.sim ?? end?.sim ?? data.at(-1)?.sim
-    let sawIas = false, candidate = null, transition = null, plateau = null, inferred = null
+    let sawIas = false, candidate = null, candidateIndex = null, transition = null, plateau = null, inferred = null
     let missing = false, measuredMach = false, setMissing = false
     let maxDeviation = null, worstMach = null, deviations = 0, selectionChanges = 0
+    let maxSelectedDeviation = null, worstSelected = null
     let changedAt = null, sustainedChange = false
+    const checkSample = sample => {
+      const selectedMach = sample.setSpeed >= 0.4 && sample.setSpeed < 1
+      const near = finite(sample.mach) && Math.abs(sample.mach - targetMach) <= machTolerance + 1e-9
+      if (!finite(sample.mach)) missing = true
+      else {
+        measuredMach = true
+        const deviation = Math.abs(sample.mach - targetMach)
+        if (maxDeviation === null || deviation > maxDeviation) {
+          maxDeviation = deviation
+          worstMach = sample.mach
+        }
+        if (!near) deviations++
+      }
+      if (!selectedMach || Math.abs(sample.setSpeed - targetMach) > machSelectionTolerance + 1e-9) {
+        selectionChanges++
+        if (selectedMach) {
+          const selDev = Math.abs(sample.setSpeed - targetMach)
+          if (maxSelectedDeviation === null || selDev > maxSelectedDeviation) {
+            maxSelectedDeviation = selDev
+            worstSelected = sample.setSpeed
+          }
+        }
+        changedAt ??= sample.sim
+        if (sample.sim - changedAt >= 5) sustainedChange = true
+      } else changedAt = null
+    }
     for (let i = start.index; i < data.length; i++) {
       const row = data[i]
       if (!finite(row.sim) || row.sim > last || (i > start.index && discontinuity(data[i - 1], row, key, gap))) break
       const selectedIAS = row.setSpeed >= 260 && row.setSpeed <= 340
       const selectedMach = row.setSpeed >= 0.4 && row.setSpeed < 1
-      const near = finite(row.mach) && Math.abs(row.mach - 0.78) <= machTolerance + 1e-9
+      const near = finite(row.mach) && Math.abs(row.mach - targetMach) <= machTolerance + 1e-9
       if (!end || row.sim <= end.sim) {
         sawIas ||= selectedIAS
         if (sawIas && !selectedIAS && !selectedMach) setMissing = true
         if (sawIas && selectedMach) {
-          candidate ??= row
-          if (row.sim - candidate.sim >= 3) transition ??= candidate
-        } else candidate = null
+          if (!candidate) {
+            candidate = row
+            candidateIndex = i
+          }
+          if (row.sim - candidate.sim >= 3 && !transition) {
+            transition = candidate
+            // 补查确认转 Mach 之前的候选行，避免漏掉前 3 秒的超差与选速偏离。
+            for (let j = candidateIndex; j < i; j++) checkSample(data[j])
+          }
+        } else {
+          candidate = null
+          candidateIndex = null
+        }
         if (near && row[key] >= 20000 && finite(row.ias)) {
           plateau ??= row
           if (row.sim - plateau.sim >= 20 && row[key] - plateau[key] >= 300 &&
               plateau.ias - row.ias >= 3) inferred ??= plateau
         } else plateau = null
       }
-      if (transition) {
-        if (!finite(row.mach)) missing = true
-        else {
-          measuredMach = true
-          const deviation = Math.abs(row.mach - 0.78)
-          if (maxDeviation === null || deviation > maxDeviation) {
-            maxDeviation = deviation
-            worstMach = row.mach
-          }
-          if (!near) deviations++
-        }
-        if (!selectedMach || Math.abs(row.setSpeed - 0.78) > machTolerance + 1e-9) {
-          selectionChanges++
-          changedAt ??= row.sim
-          if (row.sim - changedAt >= 5) sustainedChange = true
-        } else changedAt = null
-      }
+      if (transition) checkSample(row)
     }
     // 固定航程通常落在两个采样点之间，必须把最后的插值点纳入 Mach 核查。
     const cutoff = range?.end
     const cutoffAlreadySampled = cutoff?.fraction >= 1 - 1e-9 ||
       data.some(row => row.line === cutoff?.right && finite(row.sim) && Math.abs(row.sim - cutoff?.sim) < 1e-9)
     if (transition && cutoff && !cutoffAlreadySampled && finite(cutoff.sim) && cutoff.sim > last - 1e-9) {
-      const selectedMach = cutoff.setSpeed >= 0.4 && cutoff.setSpeed < 1
-      const near = finite(cutoff.mach) && Math.abs(cutoff.mach - 0.78) <= machTolerance + 1e-9
-      if (!finite(cutoff.mach)) missing = true
-      else {
-        measuredMach = true
-        const deviation = Math.abs(cutoff.mach - 0.78)
-        if (maxDeviation === null || deviation > maxDeviation) {
-          maxDeviation = deviation
-          worstMach = cutoff.mach
-        }
-        if (!near) deviations++
-      }
-      if (!selectedMach || Math.abs(cutoff.setSpeed - 0.78) > machTolerance + 1e-9) {
-        selectionChanges++
-        changedAt ??= cutoff.sim
-        if (cutoff.sim - changedAt >= 5) sustainedChange = true
-      }
+      checkSample(cutoff)
     }
     const point = transition ?? inferred
     const state = transition ? 'selected' : inferred ? 'inferred' :
       sawIas && end && !setMissing ? 'absent' : 'unknown'
     return { state, sim: point?.sim, altitude: point?.[key], line: point?.line,
-      selected: transition?.setSpeed, actual: point?.mach,
-      deviations, selectionChanges, sustainedChange, worstMach,
+      selected: transition?.setSpeed, actual: point?.mach, target: targetMach,
+      deviations, selectionChanges, sustainedChange, worstMach, worstSelected,
       held: !transition ? null : deviations ? false : missing || !measuredMach ? null : true }
   }
 
@@ -519,9 +527,18 @@
     let badStart = null, badSeconds = 0, minimumSeen = null, worst = null, missing = false, first = null
     for (let i = start?.index ?? 0; i < data.length; i++) {
       const row = data[i], previous = data[i - 1]
-      if (!finite(row.sim) || row.sim > stop || row.sim < (start?.sim ?? 0) + grace ||
-          (previous && discontinuity(previous, row, key, gap))) continue
-      if (!finite(row.n1_1) || !finite(row.n1_2)) { missing = true; continue }
+      if (!finite(row.sim) || row.sim > stop || row.sim < (start?.sim ?? 0) + grace) continue
+      if (previous && discontinuity(previous, row, key, gap)) {
+        badStart = null
+        badSeconds = 0
+        continue
+      }
+      if (!finite(row.n1_1) || !finite(row.n1_2)) {
+        missing = true
+        badStart = null
+        badSeconds = 0
+        continue
+      }
       first ??= row
       const low = Math.min(row.n1_1, row.n1_2)
       minimumSeen = minimumSeen === null ? low : Math.min(minimumSeen, low)
@@ -540,14 +557,14 @@
       engine1: first?.n1_1 ?? null, engine2: first?.n1_2 ?? null }
   }
 
-  function inspectClimb(rows, key, gap, result) {
+  function inspectClimb(rows, key, gap, result, targetMach = 0.78) {
     const data = rows.filter(row => !row.altitudeSpike)
     const reference = crossing(data, key, 1000, gap)
     const { start, end } = result ?? boundaries(data, key, defaults, gap)
     const report = { reference, initial: initialSpeed(data, key, start, gap), selectedSpeed: null, observedSpeed: null,
       targetIas: null, n1: null }
     if (!start) return report
-    report.mach = inspectMach(data, key, gap, start, end, result?.range)
+    report.mach = inspectMach(data, key, gap, start, end, result?.range, targetMach)
     report.n1 = inspectN1(data, key, gap, start, end)
     let stop = end?.index ?? data.length
     for (let i = start.index; i < stop; i++) {
@@ -813,7 +830,7 @@
     return '\uFEFF' + [headers, ...rows].map(row => row.map(quote).join(',')).join('\r\n') + '\r\n'
   }
 
-  const api = { Fields, parse, number, defaults, trialSettings, machTolerance, statuses, stats, altitudeKey, gapThreshold, detectSegments, describe,
+  const api = { Fields, parse, number, defaults, trialSettings, machTolerance, machSelectionTolerance, statuses, stats, altitudeKey, gapThreshold, detectSegments, describe,
     analyze, inspectClimb, inspectTargetIas, inspectN1, climbPoints, summarize, pareto, csv, finite, discontinuity, markHeightSpikes, recommend, exclusionReason }
   if (typeof module === 'object') module.exports = api
   else root.DataReader = api

@@ -15,10 +15,20 @@ function DataReaderReview(ui) {
     download(Core.csv(columns, exportable.map(r => columns.map(k => r[k]))), 'text/csv;charset=utf-8', name)
   }
   let runs = [], handle = null, original = null, readError = '', busy = false
+  let rawDates = new Map()
 
   const projectMode = location.hostname === '127.0.0.1' && location.protocol === 'http:'
   const locationHint = 'experiments/实验数据库/flight-log.json'
   let revision = null
+  async function loadRawDates() {
+    if (!projectMode) return
+    try {
+      const response = await fetch('/api/raw-files')
+      if (!response.ok) return
+      const files = await response.json()
+      rawDates = new Map(files.map(item => [item.path, item.modified]))
+    } catch { /* 不影响主表显示 */ }
+  }
   async function loadProject() {
     readError = '正在读取实验库…'
     const response = await fetch('/api/log')
@@ -27,13 +37,17 @@ function DataReaderReview(ui) {
     runs = Log.decode(await response.text())
     revision = response.headers.get('X-Revision')
     readError = ''
+    await loadRawDates()
   }
 
   function showStorage() {
-    $('storage-info').textContent = readError || (projectMode ? locationHint + ' · 自动保存已开启 · 变更前的总表保存在 backups/' :
-      handle ? '已连接 ' + handle.name + '。重新打开页面后需再次连接。' :
-      '请用「启动 dataReader.cmd」直接连接项目库。也可手动选择 ' + locationHint + '。')
+    const info = $('storage-info')
+    info.textContent = readError || (projectMode ? locationHint :
+      handle ? '已连接 ' + handle.name :
+      '请用「启动 dataReader.cmd」连接项目库')
+    info.title = projectMode ? '自动保存已开启；修改前的总表备份在 experiments/实验数据库/backups/' : ''
     $('connect').hidden = projectMode || !window.showOpenFilePicker
+    $('restore-raw').hidden = !projectMode
     $('restore').disabled = !revision && !handle
     $('save-book').disabled = busy || (!revision && !handle)
   }
@@ -77,6 +91,7 @@ function DataReaderReview(ui) {
       } else throw Error('请先连接实验库。')
       runs = next
       if (handle) original = data
+      if (projectMode) await loadRawDates()
     } finally {
       busy = false
       $('save-book').disabled = !revision && !handle
@@ -152,6 +167,102 @@ function DataReaderReview(ui) {
     finally { $('full-backup').disabled = !runs.length }
   }
   $('full-backup').onclick = fullBackup
+  function restoredRecord(bytes, sourcePath, label, type, note) {
+    const text = new TextDecoder().decode(bytes)
+    const source = { text, source_hash: null, raw_sha256: null }
+    const file = Core.parse(text, sourcePath.split('/').at(-1), bytes.length)
+    file.mapping = Core.Fields.defaultMapping(file.columns)
+    file.settings = { ...Core.trialSettings }
+    file.key = Core.altitudeKey(file.mapping, file.settings)
+    file.digest = null
+    file.rawHash = null
+    const rows = Core.markHeightSpikes(Core.Fields.project(file, file.mapping, file.settings), file.key)
+    file.gap = Core.gapThreshold(rows, file.settings)
+    file.records = Core.detectSegments(rows, file.key, file.gap).map((range, index) => {
+      const samples = rows.filter(row => row.line >= range.startLine && row.line <= range.endLine)
+      const segment = { ...range, id: index + 1, meta: {} }
+      const result = Core.analyze(samples, file.key, file.settings, file.gap, file.warnings)
+      return { file, segment, key: file.key, rows: samples, info: Core.describe(samples, file.key, file.gap),
+        settings: file.settings, result, status: result.status,
+        inspection: Core.inspectClimb(samples, file.key, file.gap, result) }
+    })
+    const record = Core.recommend(file.records)?.record
+    if (!record) throw Error('原始 TXT 没有可分析的飞行片段。')
+    return { record, bytes }
+  }
+  async function restoreRaw() {
+    if (!revision || busy) return
+    const dialog = element('dialog', null, 'raw-restore')
+    const form = element('form', null, 'approve-form')
+    form.method = 'dialog'
+    form.append(element('h2', '从原始 TXT 恢复记录', 'full'),
+      element('p', '文件列表来自 experiments/实验数据库/raw/。已在总表中的原始 TXT 会标记为已入库。', 'muted'))
+    const list = element('div', null, 'raw-restore-list')
+    form.append(list)
+    const close = button('关闭', () => dialog.close())
+    form.append(close)
+    dialog.append(form)
+    document.body.append(dialog)
+    dialog.showModal()
+    try {
+      const response = await fetch('/api/raw-files')
+      if (!response.ok) throw Error(await response.text())
+      const files = await response.json()
+      if (!files.length) {
+        list.append(element('p', '原始 TXT 文件夹为空。', 'muted'))
+        return
+      }
+      for (const item of files.toReversed()) {
+        const used = runs.some(run => {
+          try { return run.raw_sha256 && Log.rawPath(run) === item.path }
+          catch { return false }
+        })
+        const row = element('div', null, 'raw-restore-item')
+        const choose = button('', async () => {
+          choose.disabled = true
+          try {
+            const result = await fetch('/api/raw-file?path=' + encodeURIComponent(item.path))
+            if (!result.ok) throw Error(await result.text())
+            const bytes = new Uint8Array(await result.arrayBuffer())
+            const identified = await Log.identify(bytes)
+            const existing = runs.find(run => run.raw_sha256 === identified.raw_sha256)
+            if (existing) throw Error('这份 TXT 已经对应 ' + existing.label + '，无需重复保存。')
+            const match = /(?:^|\/)IAS([0-9]+(?:\.[0-9]+)?)-Run([0-9]+)\.txt$/i.exec(item.path)
+            const pilot = /(?:^|\/)Pilot\//i.test(item.path) || /(?:^|\/)Pilot-IAS/i.test(item.path)
+            const speed = match ? Number(match[1]) : null
+            if (!finite(speed)) throw Error('无法从文件名识别目标 IAS，请先按 IASxxx-RunN.txt 命名。')
+            const label = (pilot ? 'Pilot-' : '') + 'IAS' + speed + '-Run' + (match?.[2] ?? '1')
+            if (runs.some(run => run.label === label)) throw Error('标签 ' + label + ' 已存在，请先处理标签冲突。')
+            const type = pilot ? '已剔除' : '正式'
+            const { record } = restoredRecord(bytes, item.path, label, type, '')
+            record.file.digest = identified.source_hash
+            record.file.rawHash = identified.raw_sha256
+            const run = Log.snapshot(record, { label, speed, type, note: '' })
+            run.quality_ok = true
+            const checks = Log.checklist(record, speed)
+            const warnings = checks.filter(check => !check.ok).map(check => check.label + '待核对。' + check.detail)
+            run.review_notes = warnings.join(' ')
+            if (warnings.length && !confirm('这份原始 TXT 有待核对项目，仍保存为' + type + '记录吗？\n' + warnings.join('\n'))) return
+            await commit(Log.merge(runs, [run]), [[run.raw_sha256, bytes]], { newFlight: true })
+            dialog.close()
+            render()
+            renderLibrary(Log.condition(run))
+            notify('已从原始 TXT 恢复 ' + run.label + '。')
+          } catch (error) {
+            notify('恢复失败。' + error.message)
+            choose.disabled = false
+          }
+        }, false)
+        choose.append(element('strong', item.path), element('span', fmt(item.size / 1024) + ' KiB'))
+        if (used) choose.disabled = true
+        row.append(choose, element('span', used ? '已入库' : '可恢复'))
+        list.append(row)
+      }
+    } catch (error) {
+      list.replaceChildren(element('p', '无法读取原始 TXT 文件夹。' + error.message, 'review-hint'))
+    }
+  }
+  $('restore-raw').onclick = restoreRaw
   async function connect() {
     if (busy) return
     try {
@@ -221,6 +332,39 @@ function DataReaderReview(ui) {
     } catch (error) { notify('移除失败。' + error.message) }
   }
 
+  const typeText = type => Log.isExcluded(type) ? '已剔除' : '正式'
+  const formatDate = iso => {
+    if (!iso) return '—'
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return '—'
+    const pad = n => String(n).padStart(2, '0')
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+  }
+  const formatDateTime = iso => {
+    if (!iso) return '—'
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return '—'
+    const pad = n => String(n).padStart(2, '0')
+    return formatDate(iso) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+  }
+  const runFileDate = run => {
+    if (run.raw_sha256) {
+      try {
+        const direct = rawDates.get(Log.rawPath(run))
+        if (direct) return { iso: direct, source: '原件修改时间' }
+      } catch { /* ignore */ }
+    }
+    return { iso: run.saved_at || null, source: '记录时间' }
+  }
+  const parseRunOrder = label => {
+    const match = /Run(\d+)$/i.exec(label)
+    return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER
+  }
+  const sortRuns = (a, b) => {
+    const oa = parseRunOrder(a.label), ob = parseRunOrder(b.label)
+    return oa !== ob ? oa - ob : a.label.localeCompare(b.label, 'en', { numeric: true })
+  }
+
   function edit(run) {
     const dialog = element('dialog', null, 'run-edit')
     const form = element('form', null, 'approve-form')
@@ -239,7 +383,7 @@ function DataReaderReview(ui) {
     const speed = field(form, 'speed', '目标 IAS (kt)', run.target_ias_kt, 'number', { required: '', min: 1 })
     const label = field(form, 'label', '实验标签', run.label, 'text', { required: '' })
     field(form, 'batch', '同条件批次', run.batch, 'text', { readonly: '' })
-    const type = field(form, 'type', '记录类型', run.type, ['正式', '预试'])
+    const type = field(form, 'type', '记录类型', typeText(run.type), ['正式', '已剔除'])
     const note = field(form, 'note', '备注', run.note, 'textarea')
     const message = element('p', run.review_notes, 'full review-hint')
     const save = element('button', '保存修改', 'primary')
@@ -313,32 +457,90 @@ function DataReaderReview(ui) {
     const metric = $('metric').value
     const { means, frontier } = Log.compare(subset, metric)
     const name = metric === 'total' ? distance + ' NM 全程' : '纯爬升'
+    const allOnFrontier = means.length > 1 && frontier.length === means.length
+    const isTradeoff = means.length > 1 && frontier.length > 1
+    const baseline = means.find(m => m.speed === 300) ?? means[0]
+    const marginalCost = new Map()
+    const costFromBase = new Map()
+    for (let i = 1; i < means.length; i++) {
+      const a = means[i - 1], b = means[i]
+      const dt = b.duration - a.duration
+      const df = b.fuelUsed - a.fuelUsed
+      if (dt < 0) marginalCost.set(b.speed, df / (-dt / 60))
+    }
+    if (baseline) {
+      for (const m of means) {
+        if (m === baseline) continue
+        const dt = m.duration - baseline.duration
+        const df = m.fuelUsed - baseline.fuelUsed
+        costFromBase.set(m.speed, { dt, df, rate: dt !== 0 ? Math.abs(df / (dt / 60)) : null })
+      }
+    }
     $('book-title').textContent = name + '的时间与耗油'
-    const point = m => ({ x: m.duration, y: m.fuelUsed, caption: m.speed + ' kt',
-      label: m.speed + ' KIAS · ' + m.count + ' 趟均值\n' + unit(m.duration, 's') + ' / ' + unit(m.fuelUsed, 'kg') })
+    const point = m => {
+      const rel = costFromBase.get(m.speed)
+      const mc = marginalCost.get(m.speed)
+      const parts = [m.speed + ' KIAS · ' + m.count + ' 趟均值', unit(m.duration, 's') + ' / ' + unit(m.fuelUsed, 'kg')]
+      if (rel) {
+        const s = rel.dt >= 0 ? '+' : ''
+        const sf = rel.df >= 0 ? '+' : ''
+        parts.push('相对 ' + baseline.speed + ' kt：' + s + rel.dt.toFixed(1) + ' s / ' + sf + rel.df.toFixed(1) + ' kg')
+      }
+      if (finite(mc)) parts.push('边际代价：' + mc.toFixed(1) + ' kg/min（相对前一档）')
+      return { x: m.duration, y: m.fuelUsed, caption: m.speed + ' kt', label: parts.join('\n') }
+    }
     const series = means.length ? [
-      { name: '帕累托前沿', color: '#007c72', points: frontier.map(point) },
-      { name: '速度档均值', markers: true, color: '#165fd1', points: means.map(point) },
+      { name: '速度趋势连线', color: isTradeoff ? '#0d89a0' : '#1b56a8', width: 2.2, points: means.map(point) },
+      { name: '速度档均值', markers: true, color: '#1b56a8', points: means.map(point) },
     ] : []
+    if (!allOnFrontier && frontier.length > 0 && frontier.length < means.length) {
+      series.splice(1, 0, { name: '帕累托最优点', markers: true, color: '#0d89a0', width: 2.6, points: frontier.map(point) })
+    }
     chart.update({ series, xLabel: name + '用时 (s)', yLabel: '耗油 (kg)', empty: '没有符合当前区间的正式记录。' })
     $('book-png').disabled = $('means-csv').disabled = !means.length
     $('means-csv').onclick = () => csv(means.map(m => ({
       batch: subset[0].batch, altitude: subset[0].altitude, lower_ft: subset[0].lower_ft, upper_ft: subset[0].upper_ft,
       target_mach: subset[0].target_mach, metric, target_nm: distance, target_ias_kt: m.speed, n: m.count,
-      mean_s: m.duration, sd_s: m.timeSD, mean_kg: m.fuelUsed, sd_kg: m.fuelSD, pareto: frontier.includes(m),
+      mean_s: m.duration, sd_s: m.timeSD, mean_kg: m.fuelUsed, sd_kg: m.fuelSD,
+      delta_s_vs_base: costFromBase.get(m.speed)?.dt ?? 0,
+      delta_kg_vs_base: costFromBase.get(m.speed)?.df ?? 0,
+      marginal_kg_per_min: marginalCost.get(m.speed) ?? null,
+      pareto: frontier.includes(m),
     })), metric + '-means.csv')
     $('book-png').onclick = () => chart.canvas.toBlob(blob => {
-      if (blob) download(blob, 'image/png', metric + '-pareto.png')
+      if (blob) download(blob, 'image/png', metric + '-tradeoff.png')
     })
-    const best = field => means.filter(m => m[field] === Math.min(...means.map(x => x[field]))).map(m => m.speed).join('、')
-    $('book-insight').textContent = means.length > 1 ?
-      '按均值，' + best('duration') + ' KIAS 最快，' + best('fuelUsed') + ' KIAS 最省油。' :
-      '至少需要两个正式速度档才能比较。'
-    table($('means'), ['KIAS', '趟数', '用时 (s)', '耗油 (kg)', '前沿'], means.map(m =>
-      [m.speed, m.count, fmt(m.duration), fmt(m.fuelUsed), frontier.includes(m) ? '是' : '—']), '可切换区间或查看下方逐趟结果。')
-    $('book-note').textContent = '纳入 ' + means.reduce((sum, m) => sum + m.count, 0) + ' / ' + subset.length +
-      ' 趟。预试不参与比较。' + (metric === 'total' ? '只统计成功截断的记录。' : '不要求平飞录满航程。')
-    $('book-subtitle').textContent = '当前条件下的记录（' + subset.length + ' 趟）'
+    const excludedCount = subset.filter(r => Log.isExcluded(r.type)).length
+    const formalTotal = subset.length - excludedCount
+    const includedRuns = means.reduce((sum, m) => sum + m.count, 0)
+    $('book-insight').textContent = means.length
+      ? (means.length === 1 ? means[0].speed + ' KIAS' : means[0].speed + '–' + means.at(-1).speed + ' KIAS') +
+        ' · ' + means.length + ' 档均值'
+      : '暂无正式数据'
+    const speedCount = new Set(subset.map(r => r.target_ias_kt)).size
+    const fmtSigned = (n, d = 1) => finite(n) ? (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(d) : '—'
+    const fixed2 = n => finite(n) ? n.toFixed(2) : '—'
+    const baseLabel = baseline ? baseline.speed : 300
+    table($('means'), [
+      thLabel('KIAS', 'gauge', '爬升阶段目标指示空速，单位 kt（节）'),
+      thLabel('n', 'hash', '该速度档纳入统计的正式实验趟数'),
+      thLabel('用时 (s)', 'clock', '该速度档正式实验的平均用时（秒）'),
+      thLabel('耗油 (kg)', 'fuel', '该速度档正式实验的平均耗油量（千克）'),
+      thLabel('相对 ' + baseLabel + ' kt', 'trend', '相对 ' + baseLabel + ' kt 基准档的差值：用时差 / 油耗差。负数表示比基准更省时或更省油'),
+      thLabel('相邻 kg/min', 'activity', '相比上一个较慢速度档，每少飞 1 分钟需要多烧多少 kg 油（Δ耗油 ÷ Δ省下时间）。只在该档比前一档更省时时计算；数字越大，提速越费油'),
+    ], means.map(m => {
+      const rel = costFromBase.get(m.speed)
+      const mc = marginalCost.get(m.speed)
+      const relText = !rel ? '基准' : fmtSigned(rel.dt) + ' s / ' + fmtSigned(rel.df) + ' kg'
+      const mcText = finite(mc) ? mc.toFixed(1) : '—'
+      return [m.speed, m.count, fixed2(m.duration), fixed2(m.fuelUsed), relText, mcText]
+    }), '可切换区间或查看下方逐趟结果。')
+    $('book-note').textContent = includedRuns + ' 趟正式'
+    $('book-subtitle').textContent = '全部记录（' + subset.length + '）'
+    const summaryEl = $('records-summary')
+    if (summaryEl) {
+      summaryEl.textContent = '正式 ' + formalTotal + (excludedCount ? ' · 已剔除 ' + excludedCount : '')
+    }
     const reading = n => finite(n) ? n.toFixed(2) : '—'
     const entry = run => {
       if (!run.raw_sha256 || !revision) return element('span', run.label + (run.raw_sha256 ? '（需启动服务）' : '（仅摘要）'))
@@ -346,11 +548,592 @@ function DataReaderReview(ui) {
       link.title = '查看单趟分析 · ' + run.source
       return link
     }
-    table($('book-rows'), ['实验标签 · 回看', '类型', 'KIAS', '爬升 (NM)', '爬升 (s)', '爬升 (kg)', '截断', '全程 (s)', '全程 (kg)', '',''],
-      subset.toReversed().map(r => [entry(r), r.type, r.target_ias_kt,
-        reading(r.climb_nm), reading(r.climb_duration_s), reading(r.climb_fuel_kg), r.range_status,
-        reading(r.total_duration_s), reading(r.total_fuel_kg), button('编辑', () => edit(r)), button('移除', () => remove(r))]))
+    renderRepeatAnalysis(subset, entry)
+    renderGroupedRecords(subset, entry, reading)
   }
+
+  // 图标路径取自 GitHub 开源项目 lucide-icons/lucide (v1.96.0, ISC)
+  const lucideIcons = {
+    tag: [['path', { d: 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z' }], ['circle', { cx: '7.5', cy: '7.5', r: '.5', fill: 'currentColor' }]],
+    status: [['path', { d: 'M21.801 10A10 10 0 1 1 17 3.335' }], ['path', { d: 'm9 11 3 3L22 4' }]],
+    calendar: [['path', { d: 'M8 2v3' }], ['path', { d: 'M16 2v3' }], ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }], ['path', { d: 'M3 9h18' }]],
+    route: [['path', { d: 'M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15' }], ['circle', { cx: '18', cy: '19', r: '3' }], ['circle', { cx: '6', cy: '5', r: '3' }]],
+    timer: [['line', { x1: '10', x2: '14', y1: '2', y2: '2' }], ['line', { x1: '12', x2: '15', y1: '14', y2: '11' }], ['circle', { cx: '12', cy: '14', r: '8' }]],
+    clock: [['circle', { cx: '12', cy: '12', r: '10' }], ['path', { d: 'M12 6v6l4 2' }]],
+    fuel: [['path', { d: 'M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0v-6.998a2 2 0 0 0-.59-1.42L18 5' }], ['path', { d: 'M14 21V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16' }], ['path', { d: 'M2 21h13' }], ['path', { d: 'M3 9h11' }]],
+    sliders: [['path', { d: 'M10 5H3' }], ['path', { d: 'M12 19H3' }], ['path', { d: 'M14 3v4' }], ['path', { d: 'M16 17v4' }], ['path', { d: 'M21 12h-9' }], ['path', { d: 'M21 19h-5' }], ['path', { d: 'M21 5h-7' }], ['path', { d: 'M8 10v4' }], ['path', { d: 'M8 12H3' }]],
+    gauge: [['path', { d: 'm12 14 4-4' }], ['path', { d: 'M3.34 19a10 10 0 1 1 17.32 0' }]],
+    hash: [['line', { x1: '4', x2: '20', y1: '9', y2: '9' }], ['line', { x1: '4', x2: '20', y1: '15', y2: '15' }], ['line', { x1: '10', x2: '8', y1: '3', y2: '21' }], ['line', { x1: '16', x2: '14', y1: '3', y2: '21' }]],
+    activity: [['path', { d: 'M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2' }]],
+    trend: [['path', { d: 'M16 7h6v6' }], ['path', { d: 'm22 7-8.5 8.5-5-5L2 17' }]],
+    scatter: [['circle', { cx: '7.5', cy: '7.5', r: '.5', fill: 'currentColor' }], ['circle', { cx: '18.5', cy: '5.5', r: '.5', fill: 'currentColor' }], ['circle', { cx: '11.5', cy: '11.5', r: '.5', fill: 'currentColor' }], ['circle', { cx: '7.5', cy: '16.5', r: '.5', fill: 'currentColor' }], ['circle', { cx: '17.5', cy: '14.5', r: '.5', fill: 'currentColor' }], ['path', { d: 'M3 3v16a2 2 0 0 0 2 2h16' }]],
+  }
+  const createIcon = name => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('fill', 'none')
+    svg.setAttribute('stroke', 'currentColor')
+    svg.setAttribute('stroke-width', '1.9')
+    svg.setAttribute('stroke-linecap', 'round')
+    svg.setAttribute('stroke-linejoin', 'round')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.setAttribute('class', 'th-icon')
+    for (const [tag, attrs] of lucideIcons[name] ?? []) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+      svg.append(node)
+    }
+    return svg
+  }
+  const thLabel = (text, iconName, tip) => {
+    const wrap = element('span', null, 'th-label' + (tip ? ' has-tip' : ''))
+    if (iconName) wrap.append(createIcon(iconName))
+    wrap.append(element('span', text))
+    if (tip) {
+      wrap.tabIndex = 0
+      wrap.dataset.tip = tip
+      wrap.setAttribute('aria-label', text + '：' + tip)
+    }
+    return wrap
+  }
+
+  function renderGroupedRecords(subset, entry, reading) {
+    const container = $('book-rows')
+    const grouped = new Map()
+    for (const run of subset) {
+      const speed = run.target_ias_kt
+      if (!grouped.has(speed)) grouped.set(speed, [])
+      grouped.get(speed).push(run)
+    }
+    const wrap = element('div', null, 'scroll records-table-wrap')
+    const grid = element('table', null, 'records-grouped-table')
+    const headerDefs = [
+      ['标签', 'tag'],
+      ['状态', 'status', '「正式」参与均值和重复性统计；「已剔除」只保留记录，不计入统计'],
+      ['入库日期', 'calendar', '按原始 TXT 文件的修改时间显示，悬停日期可看具体时刻'],
+      ['爬升距离 (NM)', 'route', '从调速起点到 FL350 的地面积分距离（海里）'],
+      ['爬升用时 (s)', 'timer', '10,000 ft 到 FL350 的用时（秒）'],
+      ['爬升油耗 (kg)', 'fuel', '10,000 ft 到 FL350 的油箱耗油量（千克）'],
+      ['全程用时 (s)', 'clock', '统一航程（默认 100 NM）的总用时（秒）'],
+      ['全程油耗 (kg)', 'fuel', '统一航程（默认 100 NM）的总耗油量（千克）'],
+      ['操作', 'sliders'],
+    ]
+    const headRow = grid.createTHead().insertRow()
+    for (const [label, iconName, tip] of headerDefs) {
+      const th = element('th')
+      th.append(thLabel(label, iconName, tip))
+      headRow.append(th)
+    }
+    const body = grid.createTBody()
+    for (const [speed, records] of [...grouped].sort(([a], [b]) => a - b)) {
+      const sorted = records.toSorted(sortRuns)
+      const excludedCount = sorted.filter(r => Log.isExcluded(r.type)).length
+      const formalCount = sorted.length - excludedCount
+      const groupRow = body.insertRow()
+      groupRow.className = 'speed-group-row'
+      const groupCell = groupRow.insertCell()
+      groupCell.colSpan = headerDefs.length
+      const groupBar = element('div', null, 'speed-group-bar')
+      groupBar.append(element('strong', speed + ' KIAS'))
+      const metaText = excludedCount
+        ? sorted.length + ' 趟 · 正式 ' + formalCount + ' / 已剔除 ' + excludedCount
+        : sorted.length + ' 趟'
+      groupBar.append(element('span', metaText, 'group-meta'))
+      groupCell.append(groupBar)
+
+      for (const r of sorted) {
+        const excluded = Log.isExcluded(r.type)
+        const tr = body.insertRow()
+        if (excluded) tr.className = 'record-excluded'
+        const fileDate = runFileDate(r)
+        const dateCell = element('span', formatDate(fileDate.iso), 'date-cell')
+        dateCell.title = fileDate.source + '：' + formatDateTime(fileDate.iso)
+        const typeBadge = element('span', typeText(r.type), 'type-pill ' + (excluded ? 'excluded' : 'formal'))
+        const actCell = element('div', null, 'row-actions')
+        actCell.append(button('编辑', () => edit(r)), button('移除', () => remove(r), false))
+        const totalHint = r.range_status !== '已截断' ? r.range_status : ''
+        const values = [entry(r), typeBadge, dateCell,
+          reading(r.climb_nm), reading(r.climb_duration_s), reading(r.climb_fuel_kg),
+          reading(r.total_duration_s), reading(r.total_fuel_kg), actCell]
+        values.forEach((val, idx) => {
+          const td = tr.insertCell()
+          if (val instanceof Node) td.append(val)
+          else td.textContent = val ?? '—'
+          if (totalHint && (idx === 6 || idx === 7)) td.title = totalHint
+        })
+      }
+    }
+    wrap.append(grid)
+    container.replaceChildren(wrap)
+  }
+
+  function renderRepeatAnalysis(subset, entry) {
+    const analysis = Log.repeatAnalysis(subset)
+    const trend = Log.trendAnalysis(subset)
+    const value = n => finite(n) ? n.toFixed(2) : '—'
+    const num = (n, digits = 2) => finite(n) ? n.toFixed(digits) : '—'
+    const pct = n => finite(n) ? n.toFixed(1) + '%' : '—'
+    const summary = $('repeat-summary-view'), details = $('repeat-details-view'), trendBox = $('repeat-trend')
+    const dialog = $('repeat-dialog'), dialogBody = $('repeat-dialog-body')
+    $('repeat-scope').textContent = '正式 ' + analysis.formalCount + ' 趟 · ' + analysis.groups.length + ' 档'
+    trendBox.replaceChildren()
+    trendBox.className = 'repeat-trend'
+    if (trend.metrics.length) {
+      const hasWarn = trend.warnings.length > 0
+      trendBox.classList.add(hasWarn ? 'is-warn' : 'is-ok')
+      const line = element('div', null, 'repeat-trend-line')
+      line.append(
+        element('span', hasWarn ? '需复核' : '趋势正常', 'status-pill ' + (hasWarn ? 'warn' : 'ok')),
+        element('span', hasWarn ? trend.warnings.length + ' 处偏离跨档趋势' : '跨档线性趋势一致', 'muted')
+      )
+      trendBox.append(line)
+      if (hasWarn) {
+        const list = element('div', null, 'repeat-trend-warnings')
+        for (const warning of trend.warnings) {
+          const sign = warning.residual > 0 ? '+' : ''
+          const aux = warning.text.includes('辅助证据') ? '（仅作辅助）' : ''
+          list.append(element('p', warning.metric + ' · ' + warning.label + '：偏离趋势线 ' + sign + warning.residual.toFixed(2) + aux, 'review-hint'))
+        }
+        trendBox.append(list)
+      }
+    } else {
+      trendBox.classList.add('is-muted')
+      const line = element('div', null, 'repeat-trend-line')
+      line.append(
+        element('span', '待补充', 'status-pill muted'),
+        element('span', '正式记录不足，暂不拟合趋势。', 'muted')
+      )
+      trendBox.append(line)
+    }
+    summary.replaceChildren()
+    details.replaceChildren()
+    if (!analysis.groups.length) {
+      summary.append(element('p', '当前条件下没有可统计的正式记录。', 'muted'))
+      details.append(element('p', '当前条件下没有可统计的正式记录。', 'muted'))
+      return
+    }
+    const metricStats = (group, key) => group.metrics[key].stats
+    const confidence = group => {
+      if (group.n === 1) return ['样本不足', 'sample-short', 'muted']
+      const outlierCount = Object.values(group.metrics).reduce((sum, metric) => sum + metric.outliers.length, 0)
+      if (outlierCount || group.hasLargeDifference || Object.values(group.metrics).some(metric => !metric.magnitudeReasonable))
+        return ['需复核', 'needs-review', 'warn']
+      return ['稳定', 'confidence-good', 'ok']
+    }
+    const svgNode = (name, attrs = {}) => {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', name)
+      for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, val)
+      return node
+    }
+    const parseRunOrder = label => {
+      const match = /Run(\d+)$/i.exec(label)
+      return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER
+    }
+    const sortByRun = (a, b) => {
+      const oa = parseRunOrder(a.label), ob = parseRunOrder(b.label)
+      return oa !== ob ? oa - ob : a.label.localeCompare(b.label, 'en', { numeric: true })
+    }
+    const metricUnit = key => key.endsWith('_kg') ? 'kg' : 's'
+    const shortLabel = label => {
+      const match = /(Run\d+)$/i.exec(label)
+      return match ? match[1] : label
+    }
+    const niceStep = (span, target = 4) => {
+      if (!finite(span) || span <= 0) return 1
+      const rough = span / target
+      const pow = 10 ** Math.floor(Math.log10(rough))
+      const factor = [1, 2, 2.5, 5, 10].find(f => f * pow >= rough) ?? 10
+      return factor * pow
+    }
+    const formatTick = (val, step) => {
+      const digits = step < 0.1 ? 2 : !Number.isInteger(step) || step < 1 ? 1 : 0
+      return val.toFixed(digits)
+    }
+
+    const metricGraph = (group, metricKey) => {
+      const metric = group.metrics[metricKey]
+      const u = metricUnit(metricKey)
+      const values = metric.differences.filter(item => finite(item.value)).toSorted(sortByRun)
+      const stats = metric.stats
+      const card = element('section', null, 'dist-card')
+      const head = element('div', null, 'dist-card-head')
+      const titleWrap = element('div', null, 'dist-card-title')
+      titleWrap.append(element('h4', metric.label))
+      if (metric.scope === 'total') titleWrap.append(element('span', '已截断', 'dist-tag'))
+      head.append(titleWrap)
+      const meta = element('div', null, 'dist-card-stats')
+      const addStat = (k, v, cls) => {
+        const s = element('span', null, cls)
+        s.append(element('small', k), element('b', v))
+        meta.append(s)
+      }
+      addStat('均值', num(stats.mean) + ' ' + u, 'mean')
+      if (stats.n >= 2) {
+        addStat('SD', num(stats.sd) + ' ' + u)
+        addStat('波动', pct(metric.spreadPercent), metric.large ? 'warn' : '')
+      }
+      head.append(meta)
+      card.append(head)
+
+      if (!values.length) {
+        card.append(element('p', '暂无可用数值。', 'muted dist-empty'))
+        return card
+      }
+
+      const wrap = element('div', null, 'dist-plot-wrap')
+      const width = 460, height = 166
+      const padL = 54, padR = 64, padT = 18, padB = 30
+      const plotW = width - padL - padR
+      const plotH = height - padT - padB
+      const raw = values.map(item => item.value)
+      const mean = stats.mean
+      const minVal = Math.min(...raw, mean)
+      const maxVal = Math.max(...raw, mean)
+      const pad = Math.max((maxVal - minVal) * 0.34, Math.abs(mean || maxVal || 1) * 0.004, 0.25)
+      const rawLow = minVal - pad, rawHigh = maxVal + pad
+      const step = niceStep(rawHigh - rawLow, 4)
+      const low = Math.floor(rawLow / step) * step
+      const high = Math.ceil(rawHigh / step) * step
+      const span = Math.max(high - low, 0.01)
+      const y = v => padT + (high - v) / span * plotH
+      const x = i => values.length === 1 ? padL + plotW / 2 :
+        values.length <= 3 ? padL + plotW * (0.2 + i * (0.6 / Math.max(values.length - 1, 1))) :
+          padL + plotW * (0.1 + i * (0.8 / (values.length - 1)))
+
+      const svg = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, class: 'dist-svg', role: 'img', 'aria-label': metric.label + '散点分布与均值线' })
+      // Subtle horizontal grid + Y axis ticks
+      for (let tick = low; tick <= high + step * 0.001; tick += step) {
+        const ty = y(tick)
+        if (ty < padT - 2 || ty > padT + plotH + 2) continue
+        svg.append(svgNode('line', { x1: padL, y1: ty, x2: width - padR, y2: ty, class: 'dist-grid' }))
+        const label = svgNode('text', { x: padL - 8, y: ty + 3.5, class: 'dist-axis-tick', 'text-anchor': 'end' })
+        label.textContent = formatTick(tick, step)
+        svg.append(label)
+      }
+      // ±1 SD band if n >= 2 and sd > 0
+      if (stats.n >= 2 && finite(stats.sd) && stats.sd > 0) {
+        const yTop = Math.max(padT, y(mean + stats.sd))
+        const yBot = Math.min(padT + plotH, y(mean - stats.sd))
+        svg.append(svgNode('rect', { x: padL, y: yTop, width: plotW, height: Math.max(1, yBot - yTop), class: 'dist-band' }))
+      }
+      // Bottom baseline
+      svg.append(svgNode('line', { x1: padL, y1: padT + plotH, x2: width - padR, y2: padT + plotH, class: 'dist-axis' }))
+      // Mean line
+      const meanY = y(mean)
+      svg.append(svgNode('line', { x1: padL, y1: meanY, x2: width - padR, y2: meanY, class: 'dist-mean-line' }))
+      const badgeW = 54, badgeH = 18
+      const badgeY = Math.max(padT + 2, Math.min(padT + plotH - badgeH - 2, meanY - badgeH / 2))
+      svg.append(svgNode('rect', { x: width - padR + 5, y: badgeY, width: badgeW, height: badgeH, rx: 4, class: 'dist-mean-pill' }))
+      const meanText = svgNode('text', { x: width - padR + 5 + badgeW / 2, y: badgeY + 12.5, class: 'dist-mean-text', 'text-anchor': 'middle' })
+      meanText.textContent = num(mean, 1)
+      svg.append(meanText)
+
+      const tip = element('div', null, 'dist-tooltip')
+      tip.hidden = true
+
+      // Residual stems + scatter dots
+      values.forEach((item, index) => {
+        const cx = x(index), cy = y(item.value)
+        const outlier = metric.outliers.includes(item.label)
+        const delta = item.value - mean
+        const sign = delta > 0 ? '+' : ''
+        // Vertical residual connector from mean line to point
+        if (Math.abs(cy - meanY) > 1.5) {
+          svg.append(svgNode('line', { x1: cx, y1: meanY, x2: cx, y2: cy, class: outlier ? 'dist-stem outlier' : 'dist-stem' }))
+        }
+        // X-axis label
+        const xLabel = svgNode('text', { x: cx, y: height - 10, class: 'dist-x-label', 'text-anchor': 'middle' })
+        xLabel.textContent = shortLabel(item.label)
+        svg.append(xLabel)
+        // Outer halo + crisp filled dot
+        const halo = svgNode('circle', { cx, cy, r: 9, class: outlier ? 'dist-dot-halo outlier' : 'dist-dot-halo' })
+        const dot = svgNode('circle', { cx, cy, r: 5, class: outlier ? 'dist-dot outlier' : 'dist-dot' })
+        // Value label placed clear of mean line and clamped cleanly inside plot area
+        const above = cy <= meanY
+        let ly = above ? cy - 11 : cy + 18
+        if (ly < padT + 10) ly = cy + 18
+        if (ly > padT + plotH - 5) ly = cy - 11
+        const valText = svgNode('text', { x: cx, y: ly, class: outlier ? 'dist-val outlier' : 'dist-val', 'text-anchor': 'middle' })
+        valText.textContent = num(item.value, 2)
+        svg.append(valText, halo, dot)
+
+        // Interactive hover hit area
+        const hit = svgNode('rect', { x: cx - 28, y: padT, width: 56, height: plotH + 22, class: 'dist-hit', tabindex: 0 })
+        const showTip = () => {
+          tip.replaceChildren(
+            element('strong', item.label + (outlier ? ' · 需复核' : '')),
+            element('div', num(item.value) + ' ' + u),
+            element('span', '较均值 ' + sign + num(delta) + ' ' + u + ' (' + pct(item.percent) + ')')
+          )
+          const leftPct = (cx / width) * 100
+          tip.style.left = Math.min(Math.max(leftPct, 18), 78) + '%'
+          tip.style.top = Math.max(8, (cy / height) * 100 - 14) + '%'
+          tip.hidden = false
+          dot.setAttribute('r', '6.2')
+          halo.setAttribute('r', '12')
+          dot.classList.add('active')
+          halo.classList.add('active')
+        }
+        const hideTip = () => {
+          tip.hidden = true
+          dot.setAttribute('r', '5')
+          halo.setAttribute('r', '9')
+          dot.classList.remove('active')
+          halo.classList.remove('active')
+        }
+        hit.addEventListener('pointerenter', showTip)
+        hit.addEventListener('pointerleave', hideTip)
+        hit.addEventListener('focus', showTip)
+        hit.addEventListener('blur', hideTip)
+        svg.append(hit)
+      })
+
+      wrap.append(svg, tip)
+      card.append(wrap)
+      return card
+    }
+
+    const openRepeatDialog = group => {
+      const [confidenceText, , pillClass] = confidence(group)
+      $('repeat-dialog-title').textContent = group.speed + ' KIAS 重复性分布'
+      const badge = $('repeat-dialog-badge')
+      badge.textContent = confidenceText
+      badge.className = 'status-pill ' + pillClass
+      $('repeat-dialog-sub').textContent = 'n = ' + group.n + ' 趟正式记录'
+      dialogBody.replaceChildren()
+      const noteText = group.n === 1 ? '仅 1 趟样本，暂无法判断重复性。' :
+        group.warnings.length ? group.warnings.join(' ') :
+          '各指标分布集中，未见离群点。'
+      const banner = element('div', noteText, 'dist-banner ' + pillClass)
+      dialogBody.append(banner)
+      const grid = element('div', null, 'dist-grid-layout')
+      for (const key of ['climb_duration_s', 'climb_fuel_kg', 'total_duration_s', 'total_fuel_kg']) {
+        grid.append(metricGraph(group, key))
+      }
+      dialogBody.append(grid)
+      // Legend strip
+      const legend = element('div', null, 'dist-legend')
+      const item = (cls, text) => {
+        const el = element('span', null, 'dist-legend-item')
+        el.append(element('i', null, cls), element('span', text))
+        return el
+      }
+      legend.append(
+        item('line', '速度档均值'),
+        item('band', '±1 SD 波动带'),
+        item('dot', '单趟实测'),
+        item('dot warn', '偏离/需复核')
+      )
+      dialogBody.append(legend)
+      // Compact per-run comparison table inside dialog
+      const rowRows = group.records.toSorted(sortByRun).map(run => {
+        const ct = group.metrics.climb_duration_s.differences.find(d => d.label === run.label)
+        const cf = group.metrics.climb_fuel_kg.differences.find(d => d.label === run.label)
+        const tt = group.metrics.total_duration_s.differences.find(d => d.label === run.label)
+        const tf = group.metrics.total_fuel_kg.differences.find(d => d.label === run.label)
+        const fmtVal = (val, diff, metricKey) => {
+          if (!finite(val)) return '—'
+          const cell = element('span', null, 'dialog-metric-cell')
+          cell.append(element('b', num(val)))
+          const floor = Log.repeatThresholds?.[metricKey]?.outlierFloorPct ?? 1
+          if (group.n >= 2 && finite(diff?.percent)) {
+            cell.append(element('small', 'Δ ' + pct(diff.percent), diff.percent >= floor ? 'warn' : 'muted'))
+          }
+          return cell
+        }
+        const labelNode = entry(run)
+        if (labelNode.tagName === 'BUTTON') {
+          labelNode.addEventListener('click', () => dialog.close())
+        }
+        return [
+          labelNode,
+          fmtVal(run.climb_duration_s, ct, 'climb_duration_s'),
+          fmtVal(run.climb_fuel_kg, cf, 'climb_fuel_kg'),
+          run.range_status === '已截断' ? fmtVal(run.total_duration_s, tt, 'total_duration_s') : '—',
+          run.range_status === '已截断' ? fmtVal(run.total_fuel_kg, tf, 'total_fuel_kg') : '—'
+        ]
+      })
+      const tblWrap = element('div', null, 'dist-table-wrap')
+      tblWrap.append(element('h4', '本档各趟对比'))
+      const tblBox = element('div')
+      table(tblBox, [
+        thLabel('实验标签', 'tag'), thLabel('爬升用时 (s)', 'timer'), thLabel('爬升耗油 (kg)', 'fuel'),
+        thLabel('全程用时 (s)', 'clock'), thLabel('全程耗油 (kg)', 'fuel'),
+      ], rowRows, '暂无数据。')
+      tblWrap.append(tblBox)
+      dialogBody.append(tblWrap)
+      dialog.showModal()
+    }
+
+    $('repeat-dialog-close').onclick = () => dialog.close()
+    dialog.onclick = e => { if (e.target === dialog) dialog.close() }
+
+    const summaryScroll = element('div', null, 'scroll repeat-table-wrap')
+    const grid = element('table', null, 'repeat-table')
+    const thead = grid.createTHead().insertRow()
+    for (const [h, iconName, tip] of [
+      ['目标 IAS', 'gauge', '爬升阶段目标指示空速，单位 kt（节）'],
+      ['n', 'hash', '该速度档的正式实验趟数'],
+      ['爬升用时 (s)', 'timer', '10,000 ft 到 FL350 的平均用时，下方灰字为样本标准差 ±SD'],
+      ['爬升油耗 (kg)', 'fuel', '10,000 ft 到 FL350 的平均耗油，下方灰字为样本标准差 ±SD'],
+      ['全程用时 (s)', 'clock', '统一航程（默认 100 NM）的平均用时，下方灰字为样本标准差 ±SD'],
+      ['全程油耗 (kg)', 'fuel', '统一航程（默认 100 NM）的平均耗油，下方灰字为样本标准差 ±SD'],
+      ['波动', 'activity', '同档四项指标中最大的极差占比：(最大值 − 最小值) ÷ 均值。纯爬升阈值 3.0% / 2.5%，全程阈值 1.0%'],
+      ['状态', 'status', '样本 ≥ 2 趟且极差未超阈值、无离群点时为「稳定」，否则提示「需复核」'],
+      ['分布', 'scatter', '点开查看该速度档每趟的散点分布、均值线和 ±1 SD 波动带'],
+    ]) {
+      const th = element('th')
+      th.append(thLabel(h, iconName, tip))
+      thead.append(th)
+    }
+    const tbody = grid.createTBody()
+    const formatMean = (stats, digits = 2) => {
+      const wrap = element('span', null, 'mean-cell')
+      wrap.append(element('b', num(stats.mean, digits)))
+      if (stats.n >= 2 && finite(stats.sd)) wrap.append(element('small', '±' + num(stats.sd, 2)))
+      return wrap
+    }
+    for (const group of analysis.groups) {
+      const [confidenceText, confidenceClass, pillClass] = confidence(group)
+      const tr = tbody.insertRow()
+      tr.className = confidenceClass
+      tr.tabIndex = 0
+      tr.setAttribute('role', 'button')
+      tr.setAttribute('aria-label', '查看 ' + group.speed + ' KIAS 数据分布弹窗')
+      const open = () => openRepeatDialog(group)
+      tr.onclick = open
+      tr.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          open()
+        }
+      }
+      const time = metricStats(group, 'climb_duration_s'), fuel = metricStats(group, 'climb_fuel_kg')
+      const totalTime = metricStats(group, 'total_duration_s'), totalFuel = metricStats(group, 'total_fuel_kg')
+      const maxSpreadRatio = Math.max(
+        ...Object.values(group.metrics).map(m => finite(m.spreadPercent) && m.thresholdPct ? m.spreadPercent / m.thresholdPct : -1)
+      )
+      const maxSpread = Math.max(
+        ...Object.values(group.metrics).map(m => finite(m.spreadPercent) ? m.spreadPercent : -1)
+      )
+      const tdSpeed = tr.insertCell()
+      tdSpeed.className = 'speed-cell'
+      tdSpeed.append(element('b', group.speed + ' kt'))
+      const tdN = tr.insertCell()
+      tdN.textContent = String(group.n)
+      const tdCT = tr.insertCell()
+      tdCT.append(formatMean(time))
+      const tdCF = tr.insertCell()
+      tdCF.append(formatMean(fuel))
+      const tdTT = tr.insertCell()
+      tdTT.append(formatMean(totalTime))
+      const tdTF = tr.insertCell()
+      tdTF.append(formatMean(totalFuel))
+      const tdSpread = tr.insertCell()
+      tdSpread.className = maxSpreadRatio >= 1 ? 'spread-cell warn' : 'spread-cell'
+      tdSpread.textContent = group.n >= 2 && maxSpread >= 0 ? pct(maxSpread) : '—'
+      const tdStatus = tr.insertCell()
+      tdStatus.append(element('span', confidenceText, 'status-pill ' + pillClass))
+      const tdAct = tr.insertCell()
+      const btn = element('button', '查看分布', 'link-btn')
+      btn.type = 'button'
+      btn.onclick = e => {
+        e.stopPropagation()
+        open()
+      }
+      tdAct.append(btn)
+    }
+    summaryScroll.append(grid)
+    summary.append(summaryScroll)
+
+    const rows = []
+    const detailWarnings = []
+    for (const group of analysis.groups) {
+      for (const run of group.records.toSorted(sortByRun)) {
+        const climbTime = group.metrics.climb_duration_s.differences.find(item => item.label === run.label)
+        const climbFuel = group.metrics.climb_fuel_kg.differences.find(item => item.label === run.label)
+        const totalTime = group.metrics.total_duration_s.differences.find(item => item.label === run.label)
+        const totalFuel = group.metrics.total_fuel_kg.differences.find(item => item.label === run.label)
+        const detail = metric => metric && group.n >= 2 ? value(metric.absolute) + ' (' + pct(metric.percent) + ')' : '—'
+        const label = entry(run)
+        rows.push([label, run.target_ias_kt, run.quality_ok === true ? '合格' : run.quality_ok === false ? '不合格' : '待核对',
+          value(run.climb_duration_s), value(run.climb_fuel_kg),
+          run.range_status === '已截断' ? value(run.total_duration_s) : '—', run.range_status === '已截断' ? value(run.total_fuel_kg) : '—',
+          detail(climbTime), detail(climbFuel), detail(totalTime), detail(totalFuel), run.review_notes || run.note || '—'])
+      }
+      for (const warning of group.warnings) detailWarnings.push(warning)
+    }
+    table(details, [
+      thLabel('实验标签', 'tag'),
+      thLabel('IAS', 'gauge', '目标指示空速，单位 kt'),
+      thLabel('状态', 'status'),
+      thLabel('爬升用时 (s)', 'timer'), thLabel('爬升油耗 (kg)', 'fuel'),
+      thLabel('全程用时 (s)', 'clock'), thLabel('全程油耗 (kg)', 'fuel'),
+      thLabel('爬升时差', '', '该趟爬升用时与同速度档均值的绝对差，括号内为相对均值的百分比'),
+      thLabel('爬升油差', '', '该趟爬升耗油与同速度档均值的绝对差，括号内为相对均值的百分比'),
+      thLabel('全程时差', '', '该趟全程用时与同速度档均值的绝对差，括号内为相对均值的百分比'),
+      thLabel('全程油差', '', '该趟全程耗油与同速度档均值的绝对差，括号内为相对均值的百分比'),
+      '备注',
+    ], rows, '暂无逐趟明细。')
+    for (const warning of detailWarnings) details.append(element('p', warning, 'review-hint'))
+    const summaryTab = $('repeat-summary-tab'), detailsTab = $('repeat-details-tab')
+    const showView = detailsView => {
+      summary.hidden = detailsView
+      details.hidden = !detailsView
+      summaryTab.classList.toggle('primary', !detailsView)
+      detailsTab.classList.toggle('primary', detailsView)
+      summaryTab.setAttribute('aria-selected', String(!detailsView))
+      detailsTab.setAttribute('aria-selected', String(detailsView))
+    }
+    summaryTab.onclick = () => showView(false)
+    detailsTab.onclick = () => showView(true)
+    showView(false)
+  }
+  function tipBubble() {
+    let el = document.getElementById('ui-help-tip')
+    if (!el) {
+      el = element('div', null, 'ui-help-tip')
+      el.id = 'ui-help-tip'
+      el.setAttribute('role', 'tooltip')
+      el.hidden = true
+      document.body.append(el)
+    }
+    return el
+  }
+  const showHelpTip = target => {
+    const text = target.dataset.tip
+    if (!text) return
+    const tip = tipBubble()
+    tip.textContent = text
+    tip.hidden = false
+    const rect = target.getBoundingClientRect()
+    const tipRect = tip.getBoundingClientRect()
+    const pad = 10
+    const left = Math.min(Math.max(pad, rect.left + rect.width / 2 - tipRect.width / 2), window.innerWidth - tipRect.width - pad)
+    const above = rect.top - tipRect.height - 8 >= pad
+    const top = above ? rect.top - tipRect.height - 8 : Math.min(window.innerHeight - tipRect.height - pad, rect.bottom + 8)
+    tip.style.left = Math.round(left) + 'px'
+    tip.style.top = Math.round(top) + 'px'
+  }
+  const hideHelpTip = () => {
+    const tip = document.getElementById('ui-help-tip')
+    if (tip) tip.hidden = true
+  }
+  document.addEventListener('pointerover', e => {
+    const target = e.target.closest?.('.has-tip[data-tip]')
+    if (target) showHelpTip(target)
+  })
+  document.addEventListener('pointerout', e => {
+    if (e.target.closest?.('.has-tip[data-tip]')) hideHelpTip()
+  })
+  document.addEventListener('focusin', e => {
+    const target = e.target.closest?.('.has-tip[data-tip]')
+    if (target) showHelpTip(target)
+  })
+  document.addEventListener('focusout', e => {
+    if (e.target.closest?.('.has-tip[data-tip]')) hideHelpTip()
+  })
+  document.addEventListener('scroll', hideHelpTip, true)
   $('conditions').onchange = $('metric').onchange = analyzeBook
   if (projectMode) loadProject().catch(error => { readError = error.message }).finally(() => {
     render()
@@ -492,7 +1275,7 @@ function DataReaderReview(ui) {
     const latest = runs.at(-1)
     const copy = element('div')
     copy.append(element('h2', latest ? '最近入库 · ' + latest.label : '实验库'),
-      element('p', readError || (latest ? latest.target_ias_kt + ' KIAS　' + latest.type + '　' + latest.range_status :
+      element('p', readError || (latest ? latest.target_ias_kt + ' KIAS　' + typeText(latest.type) + '　' + latest.range_status :
         handle || revision ? '已连接 ' + (handle?.name ?? locationHint) :
         '双击「启动 dataReader.cmd」可自动连接项目库，也可手动连接总表。')))
     recent.append(copy, button('打开实验库', () => switchPage(true)))
@@ -513,7 +1296,7 @@ function DataReaderReview(ui) {
       renderChecklist(panel, checklist(record, run.target_ias_kt))
       const header = element('div', null, 'approve-title')
       header.append(element('h2', '入库记录'), element('span', '只读'))
-      box.append(header, element('p', run.type + ' · ' + run.target_ias_kt + ' KIAS · ' + run.batch),
+      box.append(header, element('p', typeText(run.type) + ' · ' + run.target_ias_kt + ' KIAS · ' + run.batch),
         element('p', source + ' · 第 ' + run.first_line + ' 至 ' + run.last_line + ' 行', 'muted'))
       if (run.note) box.append(element('p', run.note, 'archive-note'))
       if (run.climb_duration_s !== result.duration || run.climb_fuel_kg !== result.fuelUsed ||
@@ -560,7 +1343,7 @@ function DataReaderReview(ui) {
     let issues = renderChecklist(panel, checkItems)
     box.append(adjust, title)
     if (saved) {
-      box.append(element('p', '已入库 · ' + saved.label + '（' + saved.type + '）', 'stored'),
+      box.append(element('p', '已入库 · ' + saved.label + '（' + typeText(saved.type) + '）', 'stored'),
         button('查看实验库', () => {
           $('conditions').value = Log.condition(saved)
           switchPage(true)
@@ -591,7 +1374,7 @@ function DataReaderReview(ui) {
     const targetBatch = Log.massBatch(settings.expectedMassKg ?? Core.defaults.expectedMassKg)
     field(form, 'batch', '同条件批次', batch, 'text',
       { readonly: '', placeholder: '未识别', title: '测量起点总质量 ' + unit(start?.mass, 'kg', 2) })
-    const type = field(form, 'type', '记录类型', draft.type ?? (issues.length ? '预试' : '正式'), ['正式', '预试'])
+    const type = field(form, 'type', '记录类型', draft.type ? typeText(draft.type) : (issues.length ? '已剔除' : '正式'), ['正式', '已剔除'])
     const note = field(form, 'note', '备注', draft.note ?? segment.meta.note, 'text', { placeholder: '选填，记录偏差或复核依据' })
     note.parentElement.classList.add('full')
     if (batch && batch !== targetBatch) {

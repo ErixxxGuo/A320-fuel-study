@@ -340,9 +340,30 @@
           row.append(name, number)
           this.tooltip.append(row)
         }
-        this.tooltip.classList.toggle('left', nearest.px > this.canvas.clientWidth / 2)
+        this.tooltip.classList.remove('left')
       } else this.tooltip.textContent = nearest?.label ?? ''
       this.tooltip.hidden = !nearest
+      if (!nearest) return
+      // 小信息卡跟随鼠标，靠近右边缘或底边缘时自动翻转，避免超出画布。
+      const rect = this.canvas.getBoundingClientRect()
+      const parentRect = this.tooltip.offsetParent?.getBoundingClientRect() ?? rect
+      const pointerX = event.clientX - parentRect.left
+      const pointerY = event.clientY - parentRect.top
+      const tipW = this.tooltip.offsetWidth || 160
+      const tipH = this.tooltip.offsetHeight || 68
+      const pad = 12
+      const gap = 14
+      const maxLeft = Math.max(pad, parentRect.width - tipW - pad)
+      const maxTop = Math.max(pad, parentRect.height - tipH - pad)
+      const left = pointerX + gap + tipW <= parentRect.width - pad
+        ? pointerX + gap
+        : pointerX - gap - tipW
+      const top = pointerY - tipH - gap >= pad
+        ? pointerY - tipH - gap
+        : pointerY + gap
+      this.tooltip.style.left = Math.min(Math.max(pad, left), maxLeft) + 'px'
+      this.tooltip.style.top = Math.min(Math.max(pad, top), maxTop) + 'px'
+      this.tooltip.style.right = 'auto'
     }
   }
   root.DataReaderCharts = { Plot, modes, color }

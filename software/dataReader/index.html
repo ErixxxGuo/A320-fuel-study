@@ -84,42 +84,87 @@
     </dialog>
     </div>
     <section id="library" hidden>
-      <div class="book-head">
-        <h2>实验库</h2>
+      <div class="book-head lib-topbar">
+        <div class="lib-title-group">
+          <h2>实验库</h2>
+          <p id="storage-info"></p>
+        </div>
         <div class="actions">
           <button id="save-book" class="primary" disabled title="校验原件并保存当前实验库">保存</button>
           <button id="connect" hidden>连接总表</button>
           <button id="legacy" hidden>导出旧浏览器库</button>
-          <button id="restore">合并 JSON</button>
+          <button id="restore-raw" hidden>从 TXT 恢复</button>
+          <button id="book-csv">导出 CSV</button>
+          <details class="more-actions">
+            <summary>更多</summary>
+            <div class="more-menu">
+              <button id="restore">合并 JSON</button>
+              <button id="backup">导出总表 JSON</button>
+              <button id="full-backup" hidden>完整备份（含 TXT）</button>
+            </div>
+          </details>
           <input id="restore-file" type="file" accept=".json,application/json" hidden>
-          <button id="backup">导出总表 JSON</button>
-          <button id="full-backup" hidden>完整备份（含 TXT）</button>
-          <button id="book-csv">导出全部 CSV</button>
         </div>
       </div>
-      <p id="storage-info"></p>
       <p id="book-message" role="status"></p>
       <div id="book-data" hidden>
         <div class="book-head filters">
           <label>比较条件<select id="conditions"></select></label>
           <label>分析区间<select id="metric"><option value="total">统一航程</option><option value="climb">纯爬升</option></select></label>
-          <button id="book-png">保存图表 PNG</button>
-          <button id="means-csv">导出均值 CSV</button>
+          <div class="filter-actions">
+            <button id="book-png">导出 PNG</button>
+            <button id="means-csv">均值 CSV</button>
+          </div>
         </div>
         <div class="analysis-grid">
-          <div>
-            <h3 id="book-title"></h3>
-            <div class="plot"><canvas id="book-chart" role="img" aria-label="按速度档均值计算的时间与耗油帕累托前沿"></canvas><output id="book-hover" class="tooltip" hidden></output></div>
+          <div class="analysis-chart-col">
+            <div class="section-inline-head">
+              <h3 id="book-title"></h3>
+              <span id="book-insight" class="scope-chip"></span>
+            </div>
+            <div class="plot"><canvas id="book-chart" role="img" aria-label="按速度档均值计算的时间与耗油权衡曲线"></canvas><output id="book-hover" class="tooltip" hidden></output></div>
           </div>
-          <div>
-            <h3>速度档对比</h3>
-            <p id="book-insight"></p>
+          <div class="analysis-means-col">
+            <div class="section-inline-head">
+              <h3>速度档对比</h3>
+              <span class="muted" id="book-note"></span>
+            </div>
             <div id="means"></div>
-            <p class="muted" id="book-note"></p>
           </div>
         </div>
-        <h3 id="book-subtitle"></h3>
-        <div id="book-rows"></div>
+        <section id="repeat-panel" class="repeat-panel" aria-labelledby="repeat-title">
+          <div class="book-head repeat-head">
+            <div class="repeat-heading">
+              <h3 id="repeat-title">速度档重复性</h3>
+              <p id="repeat-scope" class="muted"></p>
+            </div>
+            <div class="view-switch" role="tablist" aria-label="重复实验视图">
+              <button id="repeat-summary-tab" class="primary" role="tab" aria-selected="true">汇总</button>
+              <button id="repeat-details-tab" role="tab" aria-selected="false">逐趟明细</button>
+            </div>
+          </div>
+          <div id="repeat-trend" class="repeat-trend"></div>
+          <div id="repeat-summary-view"></div>
+          <div id="repeat-details-view" hidden></div>
+        </section>
+        <dialog id="repeat-dialog" class="repeat-dialog" aria-labelledby="repeat-dialog-title">
+          <header class="repeat-dialog-head">
+            <div class="repeat-dialog-meta">
+              <h3 id="repeat-dialog-title"></h3>
+              <span id="repeat-dialog-badge" class="status-pill"></span>
+              <span id="repeat-dialog-sub" class="muted"></span>
+            </div>
+            <button type="button" id="repeat-dialog-close" class="icon-close" aria-label="关闭窗口">×</button>
+          </header>
+          <div id="repeat-dialog-body" class="repeat-dialog-body"></div>
+        </dialog>
+        <section id="records-section" class="records-section" aria-labelledby="book-subtitle">
+          <div class="records-head">
+            <h3 id="book-subtitle"></h3>
+            <span id="records-summary" class="muted"></span>
+          </div>
+          <div id="book-rows"></div>
+        </section>
       </div>
     </section>
   </main>

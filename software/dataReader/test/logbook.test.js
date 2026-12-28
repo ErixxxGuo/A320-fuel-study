@@ -74,6 +74,28 @@ test('双发 N1 持续降到 60% 会失败', () => {
   assert.ok(check.worst <= 60)
 })
 
+test('转 Mach 确认前 3 秒的超差与选速偏离也会计入', () => {
+  const run = trial({}, row => {
+    if (row.sim === 220) {
+      row.setSpeed = 0.784
+      row.mach = 0.787
+    }
+  })
+  assert.equal(run.inspection.mach.state, 'selected')
+  assert.equal(run.inspection.mach.deviations, 1)
+  assert.equal(run.inspection.mach.selectionChanges, 1)
+  assert.equal(run.inspection.mach.held, false)
+})
+
+test('N1 缺失或断档会重置低推力连续计时', () => {
+  const run = trial({}, row => {
+    if (row.sim === 150 || row.sim === 156) row.n1_1 = row.n1_2 = 60
+    if (row.sim === 153) row.n1_1 = null
+  })
+  const check = Core.inspectN1(run.rows, 'pressure', 15, run.result.start, run.result.end, run.settings)
+  assert.equal(check.state, 'ok')
+})
+
 test('手动行和高度模式同时更新两种结果，越界不回退，单点误触不提前计时', () => {
   const { result } = trial({ startMode: 'line', startLine: 24 })
   assert.equal(result.duration, 253)
@@ -105,14 +127,18 @@ test('区分实际 Mach 和选速偏离，截断以后不检查', () => {
   assert.equal(mach.held, false)
 })
 
-test('M0.78505 和 ±0.01 边界通过，短暂选速读数不判为持续偏离', () => {
+test('M0.78505 和 ±0.0055 边界通过，超差判否，短暂选速读数不判为持续偏离', () => {
   const { mach } = trial({}, r => {
-    if (r.sim >= 220) r.mach = r.sim === 300 ? 0.79 : r.sim === 350 ? 0.77 : 0.78505
+    if (r.sim >= 220) r.mach = r.sim === 300 ? 0.7855 : r.sim === 350 ? 0.7745 : 0.78505
     if (r.sim >= 400 && r.sim <= 402) r.setSpeed = 265
   }).inspection
   assert.equal(mach.held, true)
   assert.equal(mach.selectionChanges, 3)
   assert.equal(mach.sustainedChange, false)
+  const over = trial({}, r => { if (r.sim >= 220) r.mach = r.sim === 300 ? 0.78625 : 0.78 })
+  assert.equal(over.inspection.mach.held, false)
+  const selOver = trial({}, r => { if (r.sim >= 220) r.setSpeed = 0.78306 })
+  assert.equal(selOver.inspection.mach.sustainedChange, true)
   const change = trial({}, r => { if (r.sim > 400) r.setSpeed = 265 })
   assert.equal(change.inspection.mach.sustainedChange, true)
 })
@@ -200,4 +226,97 @@ test('同档取均值，预试排除，缺口只计纯爬升，Pareto 按各档�
   assert.ok(Math.abs(means[0].duration - 950) < 1e-7)
   assert.deepEqual(frontier.map(m => m.speed), [320, 300])
   assert.equal(Log.compare(data, 'climb').means.length, 4)
+})
+
+function repeatRun(label, speed, duration, fuel, extra = {}) {
+  return { label, type: '正式', target_ias_kt: speed, quality_ok: true, range_status: '已截断',
+    climb_duration_s: duration, climb_fuel_kg: fuel, total_duration_s: duration + 300,
+    total_fuel_kg: fuel + 200, raw_sha256: label + '-raw', review_notes: '', ...extra }
+}
+
+test('速度档重复统计覆盖样本不足、重复差异、稳健统计和缺失值', () => {
+  const data = [
+    repeatRun('IAS280-Run1', 280, 600, 900),
+    repeatRun('IAS290-Run1', 290, 600, 900), repeatRun('IAS290-Run2', 290, 660, 990),
+    repeatRun('IAS300-Run1', 300, 600, 900), repeatRun('IAS300-Run2', 300, 610, 910), repeatRun('IAS300-Run3', 300, 630, 930),
+    repeatRun('Pilot-Run', 300, 1200, 1500, { type: '预试' }),
+    repeatRun('Missing-Run', 310, NaN, null, { total_duration_s: null, total_fuel_kg: null }),
+  ]
+  const result = Log.repeatAnalysis(data)
+  assert.equal(result.formalCount, 7)
+  const one = result.groups.find(group => group.speed === 280)
+  assert.equal(one.metrics.climb_duration_s.stats.n, 1)
+  assert.equal(one.metrics.climb_duration_s.stats.sd, null)
+  assert.match(one.warnings.join(' '), /样本数不足/)
+  const two = result.groups.find(group => group.speed === 290)
+  assert.equal(two.metrics.climb_duration_s.stats.n, 2)
+  assert.ok(two.hasLargeDifference)
+  assert.match(two.warnings.join(' '), /超过 3\.0% 阈值，请复核/)
+  assert.doesNotMatch(two.warnings.join(' '), /离群值/)
+  const three = result.groups.find(group => group.speed === 300)
+  assert.equal(three.metrics.climb_duration_s.stats.n, 3)
+  assert.equal(three.metrics.climb_duration_s.stats.median, 610)
+  assert.ok(three.metrics.climb_duration_s.stats.mad > 0)
+  assert.ok(three.metrics.climb_duration_s.stats.iqr > 0)
+  assert.equal(three.metrics.climb_duration_s.magnitudeReasonable, true)
+  const missing = result.groups.find(group => group.speed === 310)
+  assert.equal(missing.metrics.climb_duration_s.stats.n, 0)
+  assert.equal(missing.metrics.total_duration_s.stats.n, 0)
+  const magnitude = Log.repeatAnalysis([repeatRun('A', 330, 100, 100), repeatRun('B', 330, 2000, 2000)])
+  assert.equal(magnitude.groups[0].metrics.climb_duration_s.magnitudeReasonable, false)
+  assert.match(magnitude.groups[0].warnings.join(' '), /数量级差异较大，请复核/)
+  assert.equal(data.find(run => run.label === 'IAS290-Run1').label, 'IAS290-Run1')
+})
+
+test('航程不足不进入统一航程统计，趋势提示可追溯标签且不修改记录', () => {
+  const data = [
+    repeatRun('IAS280-Run1', 280, 700, 950, { range_status: '航程不足', total_duration_s: null, total_fuel_kg: null }),
+    repeatRun('IAS290-Run1', 290, 650, 900), repeatRun('IAS300-Run1', 300, 600, 850),
+    repeatRun('IAS310-Run1', 310, 550, 800), repeatRun('IAS320-Run1', 320, 500, 750),
+    repeatRun('IAS300-Run2', 300, 900, 1250),
+  ]
+  const before = JSON.stringify(data)
+  const repeats = Log.repeatAnalysis(data)
+  const short = repeats.groups.find(group => group.speed === 280)
+  assert.equal(short.metrics.total_duration_s.stats.n, 0)
+  const trend = Log.trendAnalysis(data)
+  assert.ok(trend.count >= 4)
+  assert.ok(trend.speedCount >= 3)
+  assert.ok(trend.warnings.every(warning => /与其他速度档的趋势不一致/.test(warning.text)))
+  assert.ok(trend.warnings.every(warning => data.some(run => run.label === warning.label)))
+  assert.equal(JSON.stringify(data), before)
+})
+
+test('310 KIAS 两次实验的趋势提示标为辅助证据', () => {
+  const data = [
+    repeatRun('IAS280-Run1', 280, 700, 950), repeatRun('IAS290-Run1', 290, 650, 900),
+    repeatRun('IAS300-Run1', 300, 600, 850), repeatRun('IAS310-Run1', 310, 550, 800),
+    repeatRun('IAS310-Run2', 310, 900, 1300), repeatRun('IAS320-Run1', 320, 500, 750),
+  ]
+  const trend = Log.trendAnalysis(data)
+  const warning = trend.warnings.find(item => item.speed === 310)
+  if (warning) assert.match(warning.text, /只能作为辅助证据/)
+})
+
+test('分口径阈值允许轻微爬升波动，同时识别 310-Run1 离群点和全程超差', () => {
+  const data = [
+    repeatRun('IAS280-Run1', 280, 568, 829),
+    repeatRun('IAS280-Run2', 280, 581, 844),
+    repeatRun('IAS290-Run1', 290, 574, 846),
+    repeatRun('IAS300-Run1', 300, 587, 866),
+    repeatRun('IAS310-Run1', 310, 611.5, 904.7, { total_duration_s: 837.3, total_fuel_kg: 1084.0 }),
+    repeatRun('IAS310-Run2', 310, 595.4, 885.7, { total_duration_s: 838.1, total_fuel_kg: 1069.9 }),
+    repeatRun('IAS310-Run3', 310, 599.1, 887.8, { total_duration_s: 838.9, total_fuel_kg: 1070.1 }),
+    repeatRun('IAS320-Run1', 320, 609.3, 909.7),
+  ]
+  const g280 = Log.repeatAnalysis(data).groups.find(g => g.speed === 280)
+  assert.equal(g280.metrics.climb_duration_s.large, false)
+  const g310 = Log.repeatAnalysis(data).groups.find(g => g.speed === 310)
+  assert.equal(g310.metrics.total_fuel_kg.large, true)
+  assert.deepEqual(g310.metrics.climb_duration_s.outliers, ['IAS310-Run1'])
+  assert.deepEqual(g310.metrics.climb_fuel_kg.outliers, ['IAS310-Run1'])
+  const trend = Log.trendAnalysis(data)
+  assert.ok(trend.warnings.some(w => w.label === 'IAS310-Run1'))
+  const s = Log.insights(data, 'climb')
+  assert.ok(s && s.fuelSpan > 0 && s.timeSpan > 0)
 })

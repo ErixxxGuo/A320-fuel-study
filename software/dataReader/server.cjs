@@ -162,6 +162,26 @@ function createServer(folder = project) {
     const stat = fs.lstatSync(file)
     return stat.isFile() && stat.size === run.raw_bytes && version(fs.readFileSync(file)) === run.raw_sha256
   }
+  function listRawFiles(dir = raw, prefix = '') {
+    if (!fs.existsSync(dir)) return []
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const relative = prefix ? prefix + '/' + entry.name : entry.name
+      const target = path.join(dir, entry.name)
+      if (entry.isDirectory()) return listRawFiles(target, relative)
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.txt')) return []
+      const stat = fs.statSync(target)
+      return [{ path: relative, size: stat.size, modified: stat.mtime.toISOString() }]
+    })
+  }
+  function rawFileByRelative(relative) {
+    if (typeof relative !== 'string' || !relative || relative.includes('\0')) invalid('原始 TXT 路径无效。')
+    const normalized = relative.replaceAll('\\', '/').split('/').filter(Boolean)
+    if (!normalized.length || normalized.some(part => part === '.' || part === '..')) invalid('原始 TXT 路径无效。')
+    const file = path.resolve(raw, ...normalized)
+    if (file !== raw && !file.startsWith(raw + path.sep)) invalid('原始 TXT 路径无效。')
+    if (!fs.existsSync(file) || !fs.lstatSync(file).isFile() || !file.toLowerCase().endsWith('.txt')) invalid('原始 TXT 不存在。')
+    return fs.readFileSync(file)
+  }
   const server = http.createServer(async (req, res) => {
     const host = '127.0.0.1:' + server.address().port
     const send = (code, message, type = 'text/plain') => {
@@ -183,6 +203,12 @@ function createServer(folder = project) {
         const run = Log.decode(data).find(r => r.raw_sha256 === match[1])
         if (!run) return send(404, '当前实验库没有对应的原件。')
         return send(200, readRaw(run), 'application/octet-stream')
+      }
+      if (req.method === 'GET' && pathname === '/api/raw-files')
+        return send(200, JSON.stringify(listRawFiles(raw)), 'application/json')
+      if (req.method === 'GET' && pathname === '/api/raw-file') {
+        const relative = new URL(req.url, 'http://' + host).searchParams.get('path')
+        return send(200, rawFileByRelative(relative), 'application/octet-stream')
       }
       if (pathname !== '/api/log') return send(404, '没有找到此页面。')
       if (req.method === 'GET') {
